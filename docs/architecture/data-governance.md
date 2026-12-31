@@ -89,7 +89,7 @@ The [development evidence integration](audit-and-logging.md#daily-fingerprints-i
 
 ## 3. Trash — recoverable deletion versus purge
 
-[backend/trash.py](../../backend/trash.py) is the current recoverable deletion mechanism. Default TRASH_RETENTION_DAYS=0 (indefinite until explicit purge); Railway name present, actual value withheld. Not a backup or general DSAR implementation. Related docs explicitly supplied by caller, not relational cascades; submissions/users automatically include submission_media/user_media. Housekeeping push tokens/rate windows/counters, reversible toggles and catalogue replacement not trash path by design.
+[backend/trash.py](../../backend/trash.py) is the current recoverable deletion mechanism. Default TRASH_RETENTION_DAYS=0 (indefinite until explicit purge); Railway name present, actual value withheld. Not a backup or general DSAR implementation. Related docs explicitly supplied by caller, not relational cascades; submissions/users automatically include submission_media/user_media. Housekeeping push tokens/rate windows/counters, reversible toggles and catalogue replacement not trash path by design. An advert booking that another dealership replaces while it is running goes to the trash with its picture, as Clear does (#1614). Withdrawing a recon approval deletes the copy shared with other dealerships without the trash: the reviewed item keeps the evidence and can be approved again.
 
 ```mermaid
 sequenceDiagram
@@ -240,6 +240,8 @@ An accepted dealer's account carries `password_setup` (a pending flag and a fing
 
 Reset, sign-in lock and invitation emails are sent at once through the cockpit's email provider ([#1297](https://github.com/seantunley/tradeapp/issues/1297)). They leave no delivery-log row; the provider receives the address and the message, as for every other email.
 
+An admin can change the sign-in email of a help desk user or a regional manager, and send a regional manager's invitation again (#1611). The named audit events, `regional_manager.email_changed`, `regional_manager.invited_again` and the help desk change, hold no address. The audit hook's own entry for the changed account keeps the old and new address, as it does for any account change. The [help desk finding](../../backend/core/log_scans.py) says that the sign-in email was changed, also without it. A cancelled link stays in `password_resets`, marked used and cancelled, under the same retention as the others.
+
 Cover and feed emails (#1130 part C) carry what the matching push already shows the same dealer: the car's year, make and model, the cover amount and, for the car's owner, the covering dealer's first name and dealership (covers are not blind to the owner). They never carry a VIN, registration, identity number, a customer's details or a report link. The queued row holds those display values until it is sent, and the delivery log keeps only the event, masked address and status. Each email names the dealership it is about and goes only to a dealer who still reaches it, checked when queued and again when sent, so a dealer who moved to another dealership gets none. The dealer's own switches in `notification_preferences` (including the new `feed_ending`) stop the email at queueing and again at sending.
 
 ## Open findings indicator (#1199)
@@ -324,9 +326,15 @@ Completing a car loaded unseen stores the same vehicle details as an ordinary su
 
 New log findings, reports and business events spell the brand "TradeApp"; stored rows keep the wording they were written with. Rule names, categories and retention are unchanged. The cockpit's audit screens show dates in one style.
 
-## Where a car was loaded (#1563, in review)
+## Where a car was loaded (#1563)
 
 `loaded_location` can say where a person was, so it is personal data. It is kept on the car record with the same trash and retention, and is shown to admins only. A draft holds it too, until the draft is sent or deleted: [move_to_trash](../../backend/trash.py) leaves it out, because the trash keeps drafts indefinitely. The permanent audit trail never copies it from either record (`AUDIT_OMIT_FIELDS` in [governance](../../backend/governance.py)). The dealer is told on Submit's vehicle step, and the device asks for permission. The [privacy policy](../privacy-policy.md) names it in section 3.2, gives its purpose in section 4 (checking the province given for a vehicle; owner, 28 December 2026) and lists the permission in section 12. Admins make that check by eye; the app doesn't compare the two.
+
+## Moving a person, and declined applications (#1612)
+
+When an admin moves a person to another dealership ([tenancy](tenancy-architecture.md#moving-a-person-to-another-dealership-1612)), their valuations, stock and reports stay with the old dealership and they stop reading them. Their saved drafts go to the trash under the old dealership, where an admin can restore or purge them. The ID number is sealed again for the new dealership inside the same transaction and is never shown or logged.
+
+Declined applications are now listed for admins, with the reason, until their existing 180-day purge. Reopening one does not extend it. Correcting an applicant's email or dealership name replaces the value on the application, and the audit entry names the fields only.
 
 ## Revision history
 

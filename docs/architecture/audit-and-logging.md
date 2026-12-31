@@ -79,7 +79,6 @@ Generated here from the EVENTS dictionary at baseline; SAME_TRANSACTION column r
 | submission.created | Submissions | A dealer submitted a car | Yes (#326) |
 | submission.vin_mismatch | Submissions | A car was submitted although its VIN points to another make, model or year | Yes (#326) |
 | submission.resubmitted | Submissions | A dealer withdrew a car, edited it and submitted it again | Yes (#326) |
-| submission.declined | Submissions | TradeAPP declined to price a car | Yes (#326) |
 | submission.deleted | Submissions | An admin moved a submission to the trash | Yes (#326) |
 | submission.condition_updated | Submissions | The submitting dealership updated condition or reconditioning | Yes |
 | submission.deal_recorded | Submissions | The owner recorded the car's outcome | Yes (#326) |
@@ -95,6 +94,7 @@ Generated here from the EVENTS dictionary at baseline; SAME_TRANSACTION column r
 | user.archived | Users and dealers | A user was archived | Yes |
 | user.restored | Users and dealers | An archived user was restored | Yes |
 | user.deleted | Users and dealers | A user was moved to the trash | Yes |
+| user.moved | Users and dealers | An admin moved a user to another dealership (#1612) | Yes |
 | user.permissions_changed | Users and dealers | A user's permissions or pricing-agent status changed | Yes |
 | dealership.created | Users and dealers | A dealership was created | Yes |
 | dealership.changed | Users and dealers | A dealership's details changed | Yes |
@@ -102,6 +102,7 @@ Generated here from the EVENTS dictionary at baseline; SAME_TRANSACTION column r
 | account.delete_refused | Users and dealers | A wrong password when deleting an account (#1459) | Yes |
 | application.accepted | Users and dealers | An admin accepted a dealer application and created its accounts | Yes |
 | application.declined | Users and dealers | An admin declined a dealer application | Yes |
+| application.reopened | Users and dealers | An admin reopened a declined dealer application (#1612) | Yes |
 | application.info_requested | Users and dealers | An admin asked a dealer applicant for more information (#724) | Yes |
 | application.info_received | Users and dealers | A dealer applicant replied with the information asked for (#724) | Yes |
 | dealership.document_removed | Users and dealers | An admin removed a verification document from a dealership | Yes |
@@ -123,6 +124,8 @@ Generated here from the EVENTS dictionary at baseline; SAME_TRANSACTION column r
 | viewed.audit_trail | Views | An admin read the audit trail | No: a read |
 | viewed.system_log | Views | An admin read the system log | No: a read |
 | viewed.paid_report | Views | Someone opened a paid vehicle report | No: a read |
+
+Events that nothing writes any more are in RETIRED, so old entries can still be filtered; `submission.declined` joined them when the admin's "Cannot Offer" was removed (#1614).
 
 business_events.change() supplies transaction for required events; emit checks transaction and refuses misuse. Since #326 every event that names a change is in SAME_TRANSACTION. Only the events in NO_CHANGE_TO_COMMIT_WITH (sign-out, reports, exports, views), each listed with its reason, are written outside a transaction and follow the retry buffer; a test checks the two lists cover EVENTS. For sensitive views VIEW_REPEAT_S=600, VIEW_SEEN_MAX=10,000 per process. Hash canonical actor/event/record/filter/report identity to first 32 SHA-256 hex. Same key concurrent callers wait on write outcome, memory fast path, DB first sighting query best effort across instances; duplicate possible, never assert exactly-once. q and unknown filter text retained only length, allowlisted shaped values only. Key pseudonymous, not anonymous. Failed read/build not view; write best effort does not deny authorized access.
 

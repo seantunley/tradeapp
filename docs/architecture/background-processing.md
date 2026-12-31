@@ -49,7 +49,7 @@ job_loop.run_tracked records attempt/success/error/next run; logs failure and co
 | Notification delivery | core/notify_outbox.py | Retry/dead state, reconcile provider outcome |
 | Audit/log scans | governance, core/log_scans.py, audit_integrity.py | Track backlog, seal and findings; preserve evidence |
 | Automatic close of cars without an outcome (`outcome_expiry`) | core/deals.py `start` | Every 24 hours (#1499). Each car is checked again under its own lock; one that fails is left for the next pass and fails the job in Operations |
-| Weekly summary | weekly_summary.py | Idempotent notices; verify time boundaries |
+| Weekly summary | weekly_summary.py | Idempotent notices; verify time boundaries. A car closed as Loaded by mistake, and the covers on it, are not counted (#1616) |
 | Catalogue/startup migration | core/startup.py | Version marker, readiness, no silent destructive reseed |
 | Session family clean-up | core/session_family.py `begin` | Not a job: a person's old sign-ins (a day past their end) are removed inside their next sign-in, so nothing wakes the database for it |
 | Media/PDF cleanup | photo_store.py, stored_documents.py | Sweep locks, retained references, trash |
@@ -284,6 +284,10 @@ who sent the car again from there could load it twice. `submission_builder.keep_
 ## After the UX check of 25 December 2026 (#1536)
 
 Messages these jobs send (undelivered notices, saved-search alerts, the weekly summary and push titles) spell the brand "TradeApp". Schedules, keys and retries are unchanged, so a job queued before the change still sends once.
+
+## When a WhatsApp alert can't be sent (#1613)
+
+The scan and the sender are unchanged: a WhatsApp alert is skipped when WhatsApp isn't set up or the dealer has no usable mobile number. [`whatsapp_off`](../../backend/core/saved_searches.py) now holds that check for both the sender and the saved-search list, so the app never offers a channel that sends nothing. It reads the settings and the signed-in user already loaded: no extra read and no call to WhatsApp.
 
 ## Revision history
 

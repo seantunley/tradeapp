@@ -1,0 +1,12 @@
+docs/modules/inspection-assistance.md	| 2026-12-30 | {version} | Explain personal greetings, account options, corrections and testing (#1634, in review). |
+docs/architecture/api-architecture.md	| 2026-12-30 | {version} | Specify dealer-only settings and one-use greeting tickets (#1634, in review). |
+docs/architecture/frontend-architecture.md	| 2026-12-30 | {version} | Update Profile controls, recording consent and readiness behaviour (#1634, in review). |
+docs/architecture/ai-processing-architecture.md	| 2026-12-30 | {version} | Document voice context and dealer-led replies (#1634, in review). |
+docs/architecture/configuration-register.md	| 2026-12-30 | {version} | Describe Ava defaults and unchanged development gate (#1634, in review). |
+docs/architecture/database-collection-register.md	| 2026-12-30 | {version} | Record optional user preferences and conditional start date (#1634, in review). |
+docs/architecture/integrations-architecture.md	| 2026-12-30 | {version} | List optional voice context and unchanged request count (#1634, in review). |
+docs/modules/inspection-assistance.md	| 2026-12-30 | {version} | Explain initial mode selection, delayed reads and temporary choices (#1634). |
+docs/architecture/api-architecture.md	| 2026-12-30 | {version} | Clarify access to personal settings in All dealerships (#1634). |
+docs/architecture/frontend-architecture.md	| 2026-12-30 | {version} | Document Recon and Profile recovery when settings are unavailable (#1634). |
+docs/modules/inspection-assistance.md	| 2026-12-30 | {version} | Cover background saves and the first available mode after a retry (#1634). |
+docs/architecture/frontend-architecture.md	| 2026-12-30 | {version} | Describe availability feedback and starting during a save (#1634). |

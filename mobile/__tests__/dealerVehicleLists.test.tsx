@@ -1,7 +1,7 @@
 import React from "react";
 import { StyleSheet } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { fireEvent, render, screen, within } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 
 import { CoverDeadline, submittedTime } from "@/src/redesign/CoverList";
 import { SubmissionsRedesign } from "@/src/redesign/submissions/SubmissionsRedesign";
@@ -11,25 +11,31 @@ const mockPush = jest.fn();
 const mockNext = jest.fn();
 let mockDesk = false;
 let mockLoading = false;
+let mockEmpty = false;
 const mockCards = [
   card({ id: "open", reference: "TA-1", year_registered: 2022, make_name: "Ford", model_name: "Ranger 2016 ON",
     derivative_name: "Ranger 2.0 Auto", mileage: 0, dealer_offer_zar: 231500, created_at: "2026-12-12T07:14:00Z", feed_until: "2026-12-12T09:48:00Z",
     can_place_cover: true, cover_count: 1, top_cover_zar: 250000, value_estimate: { trade: 244000 } }),
   card({ id: "busy", reference: "TA-2", top_cover_zar: 220000, can_place_cover: true,
     created_at: "2026-12-11T07:14:00Z", cover_count: 2, feed_until: "2026-12-12T10:00:00Z" }),
+  card({ id: "sold", reference: "TA-3", created_at: "2026-12-10T07:14:00Z", deal: { done: true, sale_price_zar: 225000 } }),
+  card({ id: "lost", reference: "TA-4", created_at: "2026-12-09T07:14:00Z", deal: { done: false } }),
 ];
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), useDesk: () => mockDesk, nativeApp: () => false }));
 jest.mock("@/src/redesign/TopBar", () => ({ HeaderActions: () => null, Logo: () => null }));
 jest.mock("@/src/utils/useScreenPerformance", () => ({ useScreenPerformance: () => {} }));
+const mockSelects: Record<string, any> = {};
+jest.mock("@/src/redesign/give/SelectBox", () => ({ SelectBox: (props: any) => { mockSelects[props.testID] = props; return null; } }));
 jest.mock("@/src/redesign/useScopeKey", () => ({ useScopeKey: () => "u" }));
 jest.mock("@/src/redesign/submissions/useBoard", () => ({
   useBoard: (filter: string, sort?: { key: string; dir: number }) => {
     if (mockLoading) return { cards: [], hasData: false, loading: true, q: "" };
+    if (mockEmpty) return { cards: [], hasData: true, q: "", total: 0, offset: 0, limit: 40, facets: { all: 5, progress: 0, done: 0, nodeal: 0, check: 0 } };
     const cards = mockCards.filter(c => filter === "all" || c.status === filter);
     if (sort?.key === "top") cards.sort((a, b) => ((a.topValue ?? 0) - (b.topValue ?? 0)) * sort.dir);
     if (sort?.key === "covers") cards.sort((a, b) => (a.covers - b.covers) * sort.dir);
-    return { cards, hasData: true, q: "", total: 100, offset: 0, limit: 40, more: mockNext };
+    return { cards, hasData: true, q: "", facets: { all: 4, progress: 2, done: 1, nodeal: 1, check: 0 }, total: 100, offset: 0, limit: 40, more: mockNext };
   },
 }));
 
@@ -38,43 +44,38 @@ beforeEach(() => {
   jest.setSystemTime(new Date("2026-12-12T08:00:00Z"));
   mockPush.mockClear();
   mockLoading = false;
+  mockEmpty = false;
 });
 afterEach(() => { jest.useRealTimers(); });
 
+/** The dropdown is a browser select on the web, which this renderer cannot draw: read and use it by its props. */
+const status = () => mockSelects["subs-status"];
+const statusChoices = () => [status().label, ...status().options.map((o: { label: string }) => o.label)];
+const choose = (key: string | null) => act(async () => { status().onChange(key); });
+
 describe("Dealer vehicle lists", () => {
-  it("reserves the desktop count slots before data, including for empty filters", async () => {
+  it("counts the cars once they are here", async () => {
     mockDesk = true;
     mockLoading = true;
     const view = await render(<SubmissionsRedesign />);
-    const slots = () => ["progress"].map(key => {
-      const chip = within(screen.getByTestId("subs-f-" + key));
-      const texts = chip.getAllByText(/.*/);
-      return texts.map(t => [t.props.children, StyleSheet.flatten(t.props.style).minWidth]);
-    });
-    const before = slots();
-    expect(before.map(row => row[1])).toEqual(Array(1).fill(["", 54]));
+    expect(statusChoices()).toEqual(["In progress", "Deal done", "No deal"]);
     mockLoading = false;
     await view.rerender(<SubmissionsRedesign />);
-    const after = slots();
-    expect(after.map(row => row[0])).toEqual(before.map(row => row[0]));
-    expect(after.map(row => row[1])).toEqual([["· 2", 54]]);
+    expect(statusChoices()).toEqual(["In progress · 2", "Deal done · 1", "No deal · 1"]);
   });
 
-  it("keeps phone filter labels and the first card in place while totals arrive", async () => {
+  it("keeps the phone dropdown and the first card in place while totals arrive", async () => {
     mockDesk = false;
     mockLoading = true;
     const view = await render(<SubmissionsRedesign />);
-    const alignment = () => ["progress"].map(key =>
-      StyleSheet.flatten(screen.getByTestId("subs-f-" + key).props.style).justifyContent);
-    expect(alignment()).toEqual(Array(1).fill("space-between"));
+    expect(status()).toMatchObject({ label: "In progress", value: null });
     expect(screen.getByTestId("subs-pending")).toBeTruthy();
     expect(screen.queryByText("Loading your valuations…")).toBeNull();
     expect(screen.queryByText("0")).toBeNull();
     mockLoading = false;
     await view.rerender(<SubmissionsRedesign />);
-    expect(alignment()).toEqual(Array(1).fill("space-between"));
     expect(screen.queryByTestId("subs-pending")).toBeNull();
-    expect(within(screen.getByTestId("subs-f-progress")).getByText("2")).toBeTruthy();
+    expect(status().label).toBe("In progress · 2");
     expect(screen.getByTestId("subs-row-open")).toBeTruthy();
   });
 
@@ -120,6 +121,17 @@ describe("Dealer vehicle lists", () => {
     expect(mockPush).toHaveBeenCalledWith("/submit?resubmit_from=open");
   });
 
+  it("offers the same Edit on the grid's cards, beside the card's own button (#1616)", async () => {
+    mockDesk = true;
+    await render(<SubmissionsRedesign />);
+    await fireEvent.press(screen.getByTestId("vehicle-layout-grid"));
+    expect(within(screen.getByTestId("subs-block-open")).queryByTestId("subs-edit-open")).toBeNull(); // never a button in a button
+    await fireEvent.press(screen.getByTestId("subs-edit-open"));
+    expect(mockPush).toHaveBeenCalledTimes(1);
+    expect(mockPush).toHaveBeenCalledWith("/submit?resubmit_from=open");
+    await fireEvent.press(screen.getByTestId("vehicle-layout-list")); // the layout is remembered
+  });
+
   it("shows a sort indicator on every data heading and reverses the row order on a second press", async () => {
     mockDesk = true;
     await render(<SubmissionsRedesign />);
@@ -152,11 +164,27 @@ describe("Dealer vehicle lists", () => {
     }
   });
 
-  it.each([true, false])("holds only the cars in progress: decided ones are in Valuation History (desktop: %s, #1536)", async (desk) => {
+  it.each([true, false])("opens on the cars in progress, with Deal done and No deal a choice away (desktop: %s, #1606)", async (desk) => {
     mockDesk = desk;
     await render(<SubmissionsRedesign />);
-    expect(screen.getAllByTestId(desk ? /^subs-table-row-/ : /^subs-row-/)).toHaveLength(2);
-    for (const key of ["all", "done", "nodeal"]) expect(screen.queryByTestId(`subs-f-${key}`)).toBeNull();
+    const shown = () => screen.getAllByTestId(desk ? /^subs-table-row-/ : /^subs-row-/).map(r => r.props.testID.replace(/^subs-(table-)?row-/, "")).sort();
+    expect(shown()).toEqual(["busy", "open"]);
+    await choose("done");
+    expect(shown()).toEqual(["sold"]);
+    if (desk) expect(screen.getByText("Cars you’ve sent for cover with a deal done.")).toBeTruthy();
+    await choose("nodeal");
+    expect(shown()).toEqual(["lost"]);
+    await choose(null);
+    expect(shown()).toEqual(["busy", "open"]);
+  });
+
+  it("says where older finished cars are when a choice is empty", async () => {
+    mockDesk = true;
+    mockEmpty = true;
+    await render(<SubmissionsRedesign />);
+    expect(screen.getByText(/No valuations in progress/)).toBeTruthy();
+    await choose("done");
+    expect(screen.getByText("No recent deals done. Older ones are in Valuation History.")).toBeTruthy();
   });
 
   it("the phone card names the figure, the reference and the time left", async () => {

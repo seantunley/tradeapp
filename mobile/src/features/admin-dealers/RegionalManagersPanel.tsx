@@ -5,12 +5,16 @@ import Check from "lucide-react-native/icons/circle-check";
 import { apiFetch } from "@/src/api";
 import { authGeneration } from "@/src/context/authGeneration";
 import { ActionDialog } from "../admin-shell/ActionDialog";
+import { toast } from "@/src/components/feedback/toast";
 import { AdminPage, Badge, Button, Card, PageHeader, useAdminUi } from "../admin-shell/ui";
+import { AdminDetailsDialog, type Details } from "../admin-users/AdminDetailsDialog";
 import { Field } from "../admin-users/Field";
+import { ResetFactorsDialog } from "../admin-users/ResetFactorsDialog";
 import { job, label, live, reasons, useRead, useSearch, type Mode, type Organisation, type Person, type Site, type Team } from "../admin-users/access";
 
 const root = "/api/admin/regional-managers";
 const modes: Record<Mode, string> = { none: "Off", province: "By province", direct: "Specific dealerships", group: "Entire group" };
+const NOT_SENT = "Email delivery failed. Check the address, then use Send the link again.";
 const toggle = (ids: string[], id: string) => ids.includes(id) ? ids.filter(k => k !== id) : [...ids, id];
 const row = { flexDirection: "row", alignItems: "center", gap: 10 } as const;
 const wrap = { ...row, flexWrap: "wrap", gap: 8 } as const;
@@ -44,6 +48,9 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, onSaved }:
   const [user, setUser] = useState<Person | null>(initial === "new" ? null : initial);
   const [form, setForm] = useState({ first_name: "", last_name: "", email: "" });
   const [confirm, setConfirm] = useState<Confirmation>();
+  const [editing, setEditing] = useState<Details>();
+  const [factors, setFactors] = useState(false);
+  const [email, setEmail] = useState<string>(); // the sign-in address being typed, while its dialog is open
   const manager = !!user?.manager;
   const cover = !!user?.cover;
   const [mode, setMode] = useState<Mode>(user?.reporting_group_id ? user.mode : "none");
@@ -94,7 +101,45 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, onSaved }:
         setUser(invited);
         onSaved?.(invited);
         setMessage(result.invitation_sent ? "Invitation sent. The link expires in 30 minutes. Choose reporting access below."
-          : "Email delivery failed. Ask the manager to request a password reset from the sign-in screen.");
+          : NOT_SENT);
+      } });
+  }
+
+  async function edit(person: Person) { // the list carries only a full name, so the parts are read when they're needed
+    setBusy(true); setError("");
+    try {
+      const { dealer_info: d } = await apiFetch(root + "/" + encodeURIComponent(person.id));
+      setEditing({ first_name: d?.first_name ?? "", last_name: d?.last_name ?? "", phone: d?.phone ?? "" });
+    } catch (e: any) { setError(e.message || "Couldn't open their details"); }
+    finally { setBusy(false); }
+  }
+
+  async function saveEmail(person: Person, address: string, generation: number) {
+    const result = await apiFetch(root + "/" + encodeURIComponent(person.id) + "/email",
+      { method: "PUT", body: JSON.stringify({ email: address, scope_version: person.scope_version }), generation });
+    if (generation !== authGeneration()) return; // a late answer under another session changes nothing here
+    const saved = { ...person, email: result.email, scope_version: result.scope_version };
+    setUser(saved);
+    onSaved?.(saved);
+    setMessage("Email changed. They sign in with " + result.email + " from now on." +
+      (person.status === "invited" ? " The invitation link sent before no longer works: use Send the link again." : ""));
+  }
+
+  function resend(person: Person) {
+    setConfirm({ title: "Send the link again?",
+      message: person.email + " gets a new link to set their password. It works once, for 30 minutes. The link sent before stops working.",
+      run: async (generation) => {
+        let result;
+        try {
+          result = await apiFetch(root + "/" + encodeURIComponent(person.id) + "/invitation",
+            { method: "POST", body: JSON.stringify({ scope_version: person.scope_version }), generation });
+        } catch (e: any) {
+          if (e?.status !== 409 || generation !== authGeneration()) throw e;
+          toast.error("Nothing was sent", undefined, e.message); // changed since this page opened: closing it reads the list again
+          onClose();
+          return;
+        }
+        if (generation === authGeneration()) setMessage(result.invitation_sent ? "Invitation sent to " + person.email + ". The link expires in 30 minutes." : NOT_SENT);
       } });
   }
 
@@ -200,7 +245,11 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, onSaved }:
               </View>
             </>}
           </View>}
-          {!home && <View style={[section, { alignItems: "flex-start" }]}>
+          {!home && <View style={[section, wrap]}>
+            <Button label="Edit details" testID="regional-edit" disabled={busy} onPress={() => void edit(user)} />
+            <Button label="Change sign-in email" testID="regional-email" disabled={busy} onPress={() => setEmail(user.email)} />
+            <Button label="Reset two-factor" testID="regional-factors" disabled={busy} onPress={() => setFactors(true)} />
+            {user.status === "invited" && <Button label="Send the link again" testID="regional-resend" disabled={busy} onPress={() => resend(user)} />}
             <Button label={suspended ? "Restore account" : "Suspend account"} onPress={() => changeStatus(user)} />
           </View>}
         </Card>
@@ -224,6 +273,20 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, onSaved }:
         </Card>
       </View>
     </View>}
+    {editing && user && <AdminDetailsDialog target={{ ...editing, id: user.id, name: user.name }} onClose={() => setEditing(undefined)}
+      onSaved={d => {
+        const saved = { ...user, name: d.first_name.trim() + " " + d.last_name.trim() };
+        setUser(saved);
+        onSaved?.(saved);
+      }} />}
+    {email !== undefined && user && <ActionDialog visible testPrefix="regional-email" title={"Change " + user.name + "'s sign-in email"}
+      message="They are signed out and sign in with the new address. Password links already sent to the old address stop working."
+      note="Needs a passkey or authenticator code used in the last 10 minutes." confirmLabel="Change email"
+      confirmDisabled={!email.includes("@") || email.trim().toLowerCase() === user.email.toLowerCase()}
+      run={generation => saveEmail(user, email.trim(), generation)} onClose={() => setEmail(undefined)}>
+      <Field label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" testID="regional-email-field" />
+    </ActionDialog>}
+    {factors && user && <ResetFactorsDialog person={{ id: user.id, name: user.name || user.email }} onClose={() => setFactors(false)} />}
     {confirm && <ActionDialog visible title={confirm.title} testPrefix="regional-confirm"
       message={confirm.message} run={confirm.run} onClose={() => setConfirm(undefined)} />}
   </AdminPage>;

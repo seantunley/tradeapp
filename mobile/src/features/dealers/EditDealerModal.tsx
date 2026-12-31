@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { Text } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { toast } from "@/src/components/feedback/toast";
-import { AdminDialog, FormGrid, FullRow } from "@/src/features/admin-shell/AdminDialog";
+import { AdminDialog, FormGrid } from "@/src/features/admin-shell/AdminDialog";
 import { Button, useAdminUi } from "@/src/features/admin-shell/ui";
 import { Field } from "@/src/features/admin-users/Field";
 import { apiFetch } from "@/src/api";
@@ -28,8 +28,6 @@ export function EditDealerModal({
   const [phone, setPhone] = useState("");
   const [jobTitle, setJobTitle] = useState("");
   const [email, setEmail] = useState("");
-  const [companyName, setCompanyName] = useState("");
-  const [companyAddress, setCompanyAddress] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const stepUp = useStepUp(); // the server asks only when the email they sign in with changes
@@ -43,8 +41,6 @@ export function EditDealerModal({
       setPhone(dealer.dealer_info.phone || "");
       setJobTitle(dealer.dealer_info.job_title || "");
       setEmail(dealer.email || "");
-      setCompanyName(dealer.company_info.company_name || "");
-      setCompanyAddress(dealer.company_info.company_address || "");
       setError(null);
     }, [dealer])
   );
@@ -62,8 +58,6 @@ export function EditDealerModal({
           phone: phone.trim(),
           job_title: jobTitle.trim(),
           email: email.trim().toLowerCase(),
-          company_name: companyName.trim(),
-          company_address: companyAddress.trim(),
         }),
       }));
       if (!res) return; // cancelled: nothing was saved, and the form stays as it was typed
@@ -89,9 +83,10 @@ export function EditDealerModal({
         <Field label="Email (their sign-in)" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" testID="edit-email" />
         <Field label="Phone" value={phone} onChangeText={setPhone} keyboardType="phone-pad" testID="edit-phone" />
         <Field label="Job title" value={jobTitle} onChangeText={setJobTitle} testID="edit-job-title" placeholder="e.g. Sales Manager" />
-        <Field label="Company name" value={companyName} onChangeText={setCompanyName} testID="edit-company-name" />
-        <FullRow><Field label="Company address" value={companyAddress} onChangeText={setCompanyAddress} testID="edit-company-address" multiline /></FullRow>
       </FormGrid>
+      <Text style={{ color: c.textSecondary, fontSize: 13 }}>
+        The dealership&apos;s name and address are on the dealership itself: open it under Dealer network and choose Edit dealership details.
+      </Text>
       {error ? <Text accessibilityRole="alert" style={{ color: c.danger, fontSize: 13 }}>{error}</Text> : null}
     </AdminDialog>
     {stepUp.prompt}

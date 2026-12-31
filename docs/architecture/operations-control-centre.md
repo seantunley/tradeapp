@@ -6,7 +6,7 @@
 
 ## Recon research review (#1414)
 
-Administrators open `?view=recon-review` to compare a candidate with its dated sources, then approve or reject the displayed revision. A provisional market average may already be visible. Rejection excludes it from subsequent lookups. Refresh after a conflict. A decision records a governance event. The separate owner-only running costs view groups research and photo usage independently. See [recon estimates](../modules/recon-estimates.md).
+Administrators open `?view=recon-review` to compare a candidate with its dated sources, then approve or reject the displayed revision. A provisional market average may already be visible. Rejection excludes it from subsequent lookups. Refresh after a conflict. A decision records a governance event. **Recently decided** lists the newest 20 decisions of the last 30 days that still apply; Withdraw puts one back in the queue, stops an approved price at once for every dealership and buys no search (#1614). The separate owner-only running costs view groups research and photo usage independently. See [recon estimates](../modules/recon-estimates.md).
 
 ## 1. Runtime and failure domains
 
@@ -616,7 +616,7 @@ Blocking an IPv6 address blocks its whole /64 network, which is one home, phone 
 
 The Ownership view lists scheduled and processing volumes, overdue checks, accepted reorders today, average delivery minutes and settled reorder success. The day boundary is midnight in South Africa. A security operator with recent authentication can update hours and closed dates with a reason. Reload after a revision conflict to see intervening edits. See the [service calendar and checks](../modules/ownership-hours.md).
 
-Below the figures, **Orders not confirmed** and **Reports without an order** list what a person must settle (#1499). Every admin can read them. The actions Release order, Attach and Dismiss use the same reason form and recent authentication as the other fixes, and each one is audited. The cards are read when the view opens, after an action and on Refresh, and are never polled. See [settling an unconfirmed order](../modules/ownership-hours.md#settling-an-unconfirmed-order-1499).
+Below the figures, **Orders not confirmed** and **Reports without an order** list what a person must settle (#1499). Every admin can read them. **Recently dismissed reports** lists the newest 20 dismissed, and Put back returns one to the list (#1614). The actions Release order, Attach, Dismiss and Put back use the same reason form and recent authentication as the other fixes, and each one is audited. The cards are read when the view opens, after an action and on Refresh, and are never polled. See [settling an unconfirmed order](../modules/ownership-hours.md#settling-an-unconfirmed-order-1499).
 
 ## Verification recovery and monitoring (#1470)
 
@@ -712,6 +712,10 @@ The owner sees **Running costs** alongside the NOC shortcuts. [CostsHost](../../
 The [isolated confirmation page](../../backend/routes/outside_guest.html) serves its own copies of Antonio and Schibsted Grotesk, including the same Schibsted font used by the operations screens. Its browser policy permits only same-origin fonts. If a guest reports missing text or a fallback font, check both constant font routes under `/api/outside-guest/fonts/` on the guest host for HTTP 200 and `font/woff2`. A healthy dealer web asset alone cannot confirm this path. No invitation, phone number or verification code is needed to check the assets.
 
 For [purchase requests](../modules/outside-sales.md), distinguish email delivery from a buyer decision. The manager report resolves terminal failures in the outside_purchase outbox channel even when the sale still says queued. Provider acceptance does not prove the buyer opened the message. Direct the manager to the sale for a controlled correction or replacement. Keep contact details, signed fragments, cookies, codes and submitted prices out of operational incident notes.
+
+## Two operators for an admin's account (#1611)
+
+In [Security](../../mobile/src/features/operations/views/ConfirmAction.tsx), an action on another admin's account asks which part you are doing. **I am approving it** records your approval of that one action for the operator you name, with a reason. **I am doing it** asks who approved it, then acts. The server checks the approval and lets it lapse after ten minutes. The same dialog opens from Lock, Sign out, Unlock and Release hold beside an admin in Accounts > Admins and platform users. With no other operator to ask it says so, and nothing can be sent. The list of admins is read once, when the dialog opens.
 
 ## Development inspection assistance · #1350 (PR #1349)
 

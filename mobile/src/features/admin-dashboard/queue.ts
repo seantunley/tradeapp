@@ -125,7 +125,7 @@ export function attentionTasks(reasons: AttentionReasons | null, counts: QueueCo
   }
   const all: AttentionTask[] = [
     { key: "no_value", count: reasons.no_value, tab: "attention", title: reasons.no_value === 1 ? "Car without a TransUnion value" : "Cars without a TransUnion value",
-      detail: "TransUnion has no current trade value for the car. Look it up again by VIN or M&M code on the car page." },
+      detail: "TransUnion has no current trade value for the car. Open the car and press Look up again." },
     { key: "check", count: reasons.check, tab: "attention", title: reasons.check === 1 ? "Valuation to check" : "Valuations to check",
       detail: "Marked “Check valuation” for the dealer, no outcome yet." },
     { key: "no_outcome", count: counts.no_outcome, tab: "no_outcome", title: "Covers closed without an outcome",

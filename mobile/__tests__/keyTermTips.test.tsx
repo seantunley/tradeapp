@@ -34,7 +34,7 @@ jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src
 
 import { FEED_DAYS, MAX_FEED_DAYS } from "@/src/redesign/carStatus";
 import { ESTIMATE_LINE } from "@/src/features/vehicle/tuAnswer";
-import { COVERS_TIP, FEED_TIP, MATCH_TIP, RETAIL_TIP, TRADE_TIP, VALUATION_TIP, valueTip, type TermTip } from "@/src/redesign/keyTerms";
+import { COVERS_TIP, FEED_TIP, MATCH_TIP, RETAIL_TIP, TRADE_TIP, valueTip, type TermTip } from "@/src/redesign/keyTerms";
 import { TradeFigures } from "@/src/redesign/give/AppControls";
 import { ReferenceValues } from "@/src/redesign/give/CoverBox";
 import { DTable } from "@/src/redesign/Table";
@@ -67,8 +67,6 @@ describe("what each explanation says", () => {
     expect(TRADE_TIP.text).toMatch(/TransUnion's trade value/);
     expect(TRADE_TIP.text).toMatch(/accepted as the valuation when the car is submitted/);
     expect(TRADE_TIP.text).toMatch(/TradeApp gives no valuation of its own/);
-    expect(VALUATION_TIP.text).toMatch(/TransUnion's trade value/);
-    expect(VALUATION_TIP.text).toMatch(/TradeApp gives no valuation of its own/);
   });
 
   it("retail value is TransUnion's reference figure beside the trade value", () => {
@@ -107,7 +105,7 @@ describe("what each explanation says", () => {
   });
 
   it("uses plain wording: no AI, no supplier names, no 'TU', no 'submission'", () => {
-    for (const tip of [TRADE_TIP, RETAIL_TIP, VALUATION_TIP, MATCH_TIP, COVERS_TIP, FEED_TIP, valueTip("trade", true)]) {
+    for (const tip of [TRADE_TIP, RETAIL_TIP, MATCH_TIP, COVERS_TIP, FEED_TIP, valueTip("trade", true)]) {
       expect(`${tip.label} ${tip.text}`).not.toMatch(/\bAI\b|prompt|generated|OutVIN|Kredo|CarTrust|Bimmervin|\bTU\b|submission/i);
     }
   });
@@ -121,45 +119,20 @@ describe("table headings (Give cover, Valuation History, Deal outcomes, My valua
         { key: "r", label: "Retail", tip: RETAIL_TIP, align: "right", sortValue: (r: any) => r.r, render: (r: any) => String(r.r) },
         { key: "c", label: "Covers", tip: COVERS_TIP, render: () => "0" },
         { key: "f", label: "Cover deadline", tip: FEED_TIP, render: () => "1d" },
-        { key: "v", label: "Recorded value", tip: VALUATION_TIP, render: () => "R 1" },
       ]} />);
-    for (const tip of [TRADE_TIP, RETAIL_TIP, COVERS_TIP, FEED_TIP, VALUATION_TIP]) await opensOnPress(tip);
+    for (const tip of [TRADE_TIP, RETAIL_TIP, COVERS_TIP, FEED_TIP]) await opensOnPress(tip);
     expect(screen.getAllByTestId("tip-trade")).toHaveLength(1);
   });
 });
 
-describe("Valuation History and Deal outcomes: the Recorded value column", () => {
-  it("History (desktop) explains the valuation beside Recorded value", async () => {
-    mockApi.mockResolvedValue({ submissions: [{ id: "s1", created_at: new Date().toISOString(), status: "priced", price: 338000,
-      make_name: "Toyota", model_name: "Hilux", reference: "TA-1", highest_cover_zar: 300000 }] });
-    await render(<HistoryRedesign />);
-    await act(async () => {});
-    await opensOnPress(VALUATION_TIP);
-  });
-
-  it("History doesn't call an earlier offer TransUnion's (#1538 review)", async () => {
-    mockApi.mockResolvedValue({ submissions: [{ id: "s1", created_at: new Date().toISOString(), status: "priced", price: 170000, tu_values_trade: 180000,
-      make_name: "Toyota", model_name: "Hilux", reference: "TA-1" }] });
-    await render(<HistoryRedesign />);
-    await act(async () => {});
-    expect(screen.getByText("R 170 000")).toBeTruthy();
-    expect(screen.getByText("Recorded value")).toBeTruthy();
-    expect(screen.queryByText("TransUnion trade")).toBeNull();
-  });
-
-  it("Deal outcomes (desktop) explains the recorded value in every bucket, done deals included (no profit, #833)", async () => {
-    mockApi.mockResolvedValue({
-      period_days: 90, counts: { pending: 1, deal_done: 1, no_deal: 0 }, percentages: { deal_done: 100, no_deal: 0 },
-      pending: [{ id: "p1", reference: "TA-p1", year: 2021, make_name: "Toyota", model_name: "Hilux", mileage: 86000, price: 338000 }],
-      deal_done: [{ id: "d1", reference: "TA-d1", year: 2021, make_name: "Toyota", model_name: "Hilux", mileage: 86000, price: 338000 }],
-      no_deal: [],
-    });
-    await render(<Outcomes />);
-    await act(async () => {});
-    await opensOnPress(VALUATION_TIP);
-    await fireEvent.press(screen.getByTestId("bucket-pill-deal_done"));
-    await opensOnPress(VALUATION_TIP);
-  });
+it("Valuation History shows My offer, not the value at submission (#1609)", async () => {
+  mockApi.mockResolvedValue({ submissions: [{ id: "s1", created_at: new Date().toISOString(), status: "priced", price: 170000, dealer_offer_zar: 180000,
+    make_name: "Toyota", model_name: "Hilux", reference: "TA-1" }] });
+  await render(<HistoryRedesign />);
+  await act(async () => {});
+  expect(screen.getByText("R 180 000")).toBeTruthy();
+  expect(screen.getByText("My offer")).toBeTruthy();
+  expect(screen.queryByText("R 170 000")).toBeNull();
 });
 
 describe("the cover card and the phone's figures", () => {

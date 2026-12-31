@@ -81,8 +81,8 @@ async def repeated(key: str, payload: VehicleSubmission, current: dict, replaces
     if not prior:
         return None
     mark = prior.get("idempotency_details")  # none on a car saved before #1499: answered as then
-    if mark and (mark != details_mark(payload, int(mark.split(":")[0])) or prior.get("replaces_id") != replaces_id
-                 or prior.get("dealership_id") != await _get_user_dealership_id(current)):
+    if prior.get("dealership_id") != await _get_user_dealership_id(current) or mark and (
+            mark != details_mark(payload, int(mark.split(":")[0])) or prior.get("replaces_id") != replaces_id):
         other, ref = other_vehicle(prior, named(payload)), prior.get("reference") or ""
         raise HTTPException(409, {
             "code": "already_submitted", "id": prior["id"], "reference": ref, "other_vehicle": other,
@@ -275,11 +275,11 @@ def inspection_fields(payload: Inspection) -> dict:
         # Warranty & Maintenance Plan (dealer-declared at valuation).
         # Legacy `factory_warranty` bool is mirrored from
         # `factory_warranty_status == "active"` so any downstream code
-        # that still reads the bool keeps working.
+        # that still reads the bool keeps working. Not answered (or cleared again, #1613) is None: False reads as "Expired".
         "factory_warranty_status": payload.factory_warranty_status,
         "maintenance_plan_status": payload.maintenance_plan_status,
         "service_plan_status": payload.service_plan_status,
-        "factory_warranty": (payload.factory_warranty_status == "active"),
+        "factory_warranty": payload.factory_warranty_status == "active" if payload.factory_warranty_status else None,
         "overall_condition": None if payload.unseen else payload.overall_condition,  # #211
         # #631: marked panels come from an inspection, so not when unseen
         "marked_panels": [] if payload.unseen else payload.marked_panels,

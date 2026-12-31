@@ -9,7 +9,7 @@ Owns 7 routes:
     * POST  /auth/forgot-password      (email magic link)
     * POST  /auth/reset-password
     * GET   /auth/me
-    * PATCH /auth/me                   (403 — self-edits disabled)
+    * PATCH /auth/me                   (an admin's own name and mobile; 403 for everyone else)
 
 `LoginRequest`, `ForgotPasswordRequest`, `ResetPasswordRequest`, and
 `SelfProfileUpdate` Pydantic models are all defined here (moved from
@@ -463,6 +463,20 @@ async def _complete_setup(record: dict, user_id: str, new_password: str) -> None
                                    "users", user_id)
 
 
+async def too_many_links(email: str) -> bool:
+    """PASSWORD_RESET_MAX_PER_HOUR links, of any kind, have been made for this address in the last hour."""
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=1)
+    return await db.password_resets.count_documents({
+        "email": email, "created_at": {"$gte": cutoff.isoformat()}}) >= PASSWORD_RESET_MAX_PER_HOUR
+
+
+async def cancel_password_links(user_id: str) -> None:
+    """Inside a transaction holding the account's row: every unused password link of the account stops working (#1611).
+    The rows stay, so the hourly limit still counts them."""
+    await db.password_resets.update_many({"user_id": user_id, "consumed_at": None}, {"$set": {
+        "consumed_at": datetime.now(timezone.utc).isoformat(), "revoked": "cancelled"}})
+
+
 async def issue_password_link(user: dict, request: Request, *, invitation: bool = False):
     """Create one expiring, single-use password setup or recovery grant."""
     import governance
@@ -523,12 +537,8 @@ async def _reset_link(email: str, request: Request) -> None:
     itself, the link and its e-mail. Neither the answer nor the time it takes says whether an address has an account."""
     try:
         # At most PASSWORD_RESET_MAX_PER_HOUR links an hour for one account, whoever asks.
-        cutoff = datetime.now(timezone.utc) - timedelta(hours=1)
-        recent_count = await db.password_resets.count_documents({
-            "email": email, "created_at": {"$gte": cutoff.isoformat()},
-        })
-        if recent_count >= PASSWORD_RESET_MAX_PER_HOUR:
-            logger.info("Password-reset rate-limited (%d in last hour)", recent_count)
+        if await too_many_links(email):
+            logger.info("Password-reset rate-limited")
             return
         user = await db.users.find_one(
             {"email": email},
@@ -607,17 +617,23 @@ async def reset_password(payload: ResetPasswordRequest, request: Request):
     # The link is used up with the new password, or neither is: a failure to save leaves the link working. Two clicks
     # at once can't set two passwords: the second waits for the first, then finds the link used.
     async with business_events.change("users", "password_resets"):
+        # The account first, then the link: the order every other change of the two takes them in.
+        locked = (await db.users.find_locked({"id": user_id}, {"_id": 0, "email": 1, "role": 1, "active": 1,
+                                                               "invitation_pending": 1}) or [{}])[0]
         consumed = await db.password_resets.update_one(
             {"jti": jti, "consumed_at": None},
             {"$set": {"consumed_at": datetime.now(timezone.utc).isoformat()}},
         )
         if consumed.modified_count != 1:
             raise HTTPException(400, "This reset link has already been used. Please request a new one.")
-        if record.get("invitation"):
-            locked = await db.users.find_locked({"id": user_id, "email": record["email"],
-                                                 "role": "regional_manager", "active": True, "invitation_pending": True})
-            if not locked:
-                raise HTTPException(400, "Invitation no longer active. Request a password reset.")
+        # A link sent to an address the account no longer uses can't set its password, even one made while the address
+        # was being changed (#1611).
+        same_address = bool(record.get("email")) and locked.get("email") == record["email"]
+        if record.get("invitation") and not (same_address and locked.get("role") == "regional_manager"
+                                             and locked.get("active") is True and locked.get("invitation_pending") is True):
+            raise HTTPException(400, "Invitation no longer active. Request a password reset.")
+        if not same_address:
+            raise HTTPException(400, "This reset link is no longer valid. Please request a new one.")
         await db.users.update_one(
             {"id": user_id},
             # A reset signs the account out everywhere (a stolen session stops working).
@@ -879,32 +895,45 @@ async def _session_user(source: dict, startup: bool, *, dealership: Optional[dic
 
 
 class SelfProfileUpdate(BaseModel):
-    first_name: Optional[str] = None
-    last_name: Optional[str] = None
-    phone: Optional[str] = None
-    job_title: Optional[str] = None
+    first_name: Optional[str] = Field(default=None, max_length=80)
+    last_name: Optional[str] = Field(default=None, max_length=80)
+    phone: Optional[str] = Field(default=None, max_length=30)
+    job_title: Optional[str] = None  # sent by older apps; never changed here
+
+
+def admin_details(payload: SelfProfileUpdate) -> dict:
+    """The name and mobile number an admin's account may be given, as the fields to set (#1610). 422 when a name is
+    empty or the number can't be dialled, 400 when nothing was sent."""
+    from notifications.channels.sms.bulksms import e164
+    updates = {}
+    for key in ("first_name", "last_name"):
+        if (value := getattr(payload, key)) is not None:
+            if not value.strip():
+                raise HTTPException(422, "Enter a first and last name.")
+            updates[f"dealer_info.{key}"] = value.strip()
+    if payload.phone is not None:
+        phone = payload.phone.strip()
+        if phone and not e164(phone):
+            raise HTTPException(422, "Enter a mobile number like 082 555 0142, or with the country code, like +27 82 555 0142.")
+        updates["dealer_info.phone"] = phone
+    if not updates:
+        raise HTTPException(400, "No fields provided to update")
+    return updates
 
 
 @router.patch("/auth/me")
-async def update_me(
-    payload: SelfProfileUpdate,  # noqa: ARG001 - kept for schema compatibility
-    current: dict = Depends(get_current_user),
-):
-    """Self-service profile editing is disabled.
-
-    Dealer profile fields (name, phone, job title, etc.) must be maintained
-    by a TradeAPP admin from Manage Dealers so that role, job title and
-    contact details are auditable. This endpoint returns 403 for every
-    caller to keep the client contract explicit.
-    """
-    _ = current  # touch to silence unused-var
-    raise HTTPException(
-        status_code=403,
-        detail=(
-            "Profile edits are managed by TradeApp administrators. "
-            "Please contact your TradeApp admin to update your details."
-        ),
-    )
+async def update_me(payload: SelfProfileUpdate, current: dict = Depends(get_current_user)):
+    """An admin changes their own name and mobile number (#1610); the cockpit's test SMS goes to that number. Everyone
+    else's details are kept by a TradeApp admin, so role, job title and contact details stay auditable: they get 403."""
+    if current.get("role") != "admin":
+        raise HTTPException(403, "Profile edits are managed by TradeApp administrators. "
+                                 "Please contact your TradeApp admin to update your details.")
+    updates = admin_details(payload)
+    async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
+        await db.users.update_one({"id": current["id"]}, {"$set": updates})
+        await business_events.emit("user.changed", "An admin changed their own details: " + ", ".join(sorted(updates)),
+                                   "users", current["id"], fields=sorted(updates))
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------------------

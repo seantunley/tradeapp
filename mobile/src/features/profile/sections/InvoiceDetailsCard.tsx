@@ -4,6 +4,7 @@ import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { Ionicons } from "@expo/vector-icons";
 import { webDesktopStyles } from "@/src/features/profile/styles";
 import type { ProfileVM } from "@/src/features/profile/useProfile";
+import { isManager, MANAGER_NOTE } from "@/src/redesign/profile/model";
 
 /** Invoice details form as a centred card (desktop web). */
 export function InvoiceDetailsCard({ view }: { view: ProfileVM }) {
@@ -14,6 +15,8 @@ export function InvoiceDetailsCard({ view }: { view: ProfileVM }) {
     invoiceSaving,
     saveInvoiceDetails,
   } = view;
+  const manages = isManager(view.user); // the server's rule: the bank details, address, email and notes are a manager's
+  const locked = manages ? null : { opacity: 0.55 };
   return (
     <View style={webDesktopStyles.invoiceModalCard} testID="profile-invoice-modal-web">
               <View style={webDesktopStyles.invoiceModalHead}>
@@ -34,6 +37,7 @@ export function InvoiceDetailsCard({ view }: { view: ProfileVM }) {
                 <Text style={webDesktopStyles.cardBody}>
                   These details appear on the un-branded PDF you can send to suppliers and customers. Leave any field blank to hide it.
                 </Text>
+                {manages ? null : <Text style={webDesktopStyles.cardBody}>{MANAGER_NOTE}</Text>}
 
                 {/* BUSINESS ADDRESS */}
                 <View style={webDesktopStyles.invoiceGroupBody}>
@@ -41,7 +45,8 @@ export function InvoiceDetailsCard({ view }: { view: ProfileVM }) {
                   <View style={webDesktopStyles.invoiceFieldFull}>
                     <Text style={webDesktopStyles.invoiceFieldLabel}>Business address</Text>
                     <TextInput
-                      style={[webDesktopStyles.invoiceInput, webDesktopStyles.invoiceTextarea]}
+                      style={[webDesktopStyles.invoiceInput, webDesktopStyles.invoiceTextarea, locked]}
+                      editable={manages}
                       value={invoiceForm.address || ""}
                       onChangeText={(v) => setInvoiceForm({ ...invoiceForm, address: v })}
                       placeholder="Street address, suburb, city, postcode"
@@ -68,7 +73,8 @@ export function InvoiceDetailsCard({ view }: { view: ProfileVM }) {
                     <View style={webDesktopStyles.invoiceFieldHalf}>
                       <Text style={webDesktopStyles.invoiceFieldLabel}>Email</Text>
                       <TextInput
-                        style={webDesktopStyles.invoiceInput}
+                        style={[webDesktopStyles.invoiceInput, locked]}
+                        editable={manages}
                         value={invoiceForm.contact_email || ""}
                         onChangeText={(v) => setInvoiceForm({ ...invoiceForm, contact_email: v })}
                         placeholder="name@company.co.za"
@@ -111,7 +117,8 @@ export function InvoiceDetailsCard({ view }: { view: ProfileVM }) {
                     <View style={webDesktopStyles.invoiceFieldHalf}>
                       <Text style={webDesktopStyles.invoiceFieldLabel}>Bank name</Text>
                       <TextInput
-                        style={webDesktopStyles.invoiceInput}
+                        style={[webDesktopStyles.invoiceInput, locked]}
+                        editable={manages}
                         value={invoiceForm.bank_name || ""}
                         onChangeText={(v) => setInvoiceForm({ ...invoiceForm, bank_name: v })}
                         placeholder="e.g. FNB"
@@ -121,7 +128,8 @@ export function InvoiceDetailsCard({ view }: { view: ProfileVM }) {
                     <View style={webDesktopStyles.invoiceFieldHalf}>
                       <Text style={webDesktopStyles.invoiceFieldLabel}>Account holder</Text>
                       <TextInput
-                        style={webDesktopStyles.invoiceInput}
+                        style={[webDesktopStyles.invoiceInput, locked]}
+                        editable={manages}
                         value={invoiceForm.bank_account_holder || ""}
                         onChangeText={(v) => setInvoiceForm({ ...invoiceForm, bank_account_holder: v })}
                         placeholder="Company (Pty) Ltd"
@@ -133,7 +141,8 @@ export function InvoiceDetailsCard({ view }: { view: ProfileVM }) {
                     <View style={webDesktopStyles.invoiceFieldHalf}>
                       <Text style={webDesktopStyles.invoiceFieldLabel}>Account number</Text>
                       <TextInput
-                        style={webDesktopStyles.invoiceInput}
+                        style={[webDesktopStyles.invoiceInput, locked]}
+                        editable={manages}
                         value={invoiceForm.bank_account_no || ""}
                         onChangeText={(v) => setInvoiceForm({ ...invoiceForm, bank_account_no: v })}
                         placeholder="123456789"
@@ -144,7 +153,8 @@ export function InvoiceDetailsCard({ view }: { view: ProfileVM }) {
                     <View style={webDesktopStyles.invoiceFieldHalf}>
                       <Text style={webDesktopStyles.invoiceFieldLabel}>Branch / universal code</Text>
                       <TextInput
-                        style={webDesktopStyles.invoiceInput}
+                        style={[webDesktopStyles.invoiceInput, locked]}
+                        editable={manages}
                         value={invoiceForm.bank_branch_code || ""}
                         onChangeText={(v) => setInvoiceForm({ ...invoiceForm, bank_branch_code: v })}
                         placeholder="250655"
@@ -157,7 +167,8 @@ export function InvoiceDetailsCard({ view }: { view: ProfileVM }) {
                     <View style={webDesktopStyles.invoiceFieldHalf}>
                       <Text style={webDesktopStyles.invoiceFieldLabel}>Account type</Text>
                       <TextInput
-                        style={webDesktopStyles.invoiceInput}
+                        style={[webDesktopStyles.invoiceInput, locked]}
+                        editable={manages}
                         value={invoiceForm.bank_account_type || ""}
                         onChangeText={(v) => setInvoiceForm({ ...invoiceForm, bank_account_type: v })}
                         placeholder="e.g. Business Cheque"
@@ -167,7 +178,8 @@ export function InvoiceDetailsCard({ view }: { view: ProfileVM }) {
                     <View style={webDesktopStyles.invoiceFieldHalf}>
                       <Text style={webDesktopStyles.invoiceFieldLabel}>SWIFT / BIC</Text>
                       <TextInput
-                        style={webDesktopStyles.invoiceInput}
+                        style={[webDesktopStyles.invoiceInput, locked]}
+                        editable={manages}
                         value={invoiceForm.bank_swift || ""}
                         onChangeText={(v) => setInvoiceForm({ ...invoiceForm, bank_swift: v })}
                         placeholder="e.g. FIRNZAJJ"
@@ -184,7 +196,8 @@ export function InvoiceDetailsCard({ view }: { view: ProfileVM }) {
                   <View style={webDesktopStyles.invoiceFieldFull}>
                     <Text style={webDesktopStyles.invoiceFieldLabel}>Invoice notes</Text>
                     <TextInput
-                      style={[webDesktopStyles.invoiceInput, webDesktopStyles.invoiceTextarea, { minHeight: 90 }]}
+                      style={[webDesktopStyles.invoiceInput, webDesktopStyles.invoiceTextarea, { minHeight: 90 }, locked]}
+                      editable={manages}
                       value={invoiceForm.invoice_notes || ""}
                       onChangeText={(v) => setInvoiceForm({ ...invoiceForm, invoice_notes: v })}
                       placeholder="e.g. Payment terms: 30 days. Quote invoice number as reference."
