@@ -43,6 +43,8 @@ USER_ADVERTS = (100, 600)         # fresh advert pages per user per 10 minutes (
 DEALERSHIP_ADVERTS = (200, 600)   # ... and per dealership
 BACKOFF_S = 600                   # after 403/429/503 without Retry-After
 MAX_BACKOFF_S = 24 * 3600         # the longest pause a site's Retry-After can ask for that we honour as given
+_PAUSE_REASONS = {403: "forbidden", 429: "rate_limited", 503: "service_unavailable"}
+_MAX_REDIRECTS = 2
 MAX_TRACKED = 5000                # users or dealerships with a budget record; inactive ones are pruned past this
 
 # The worker holds the shared lease for every page and redirect. Other callers have no lease.
@@ -211,21 +213,25 @@ def enable_worker_diagnostics(redaction: logging.Filter) -> None:
     _log.addHandler(handler)
 
 
-def _report_http(site: str, r: httpx.Response, delay: Optional[float] = None) -> None:
+def _report_http(site: str, r: httpx.Response, reason: Optional[str] = None, delay: Optional[float] = None) -> None:
+    """Report a failure or an explicit challenge, including on an otherwise successful hop."""
     # Never include the request URL, response text, exception text or arbitrary headers.
     headers = r.headers
+    signal = "none"
+    if headers.get("cf-mitigated") == "challenge":
+        signal = "cf_challenge"
+    elif headers.get("x-amzn-waf-action") in ("captcha", "challenge"):
+        signal = "waf_" + headers["x-amzn-waf-action"]
+    if reason is None:
+        if signal == "none":
+            return
+        reason = "provider_challenge"
     ray = headers.get("cf-ray", "")
     if not re.fullmatch(r"[a-fA-F0-9]{16,32}(?:-[A-Z]{3})?", ray):
         ray = "-"
     request_id = headers.get("x-request-id", "")
     if not re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", request_id):
         request_id = "-"
-    signal = "none"
-    if headers.get("cf-mitigated") == "challenge":
-        signal = "cf_challenge"
-    elif headers.get("x-amzn-waf-action") in ("captcha", "challenge"):
-        signal = "waf_" + headers["x-amzn-waf-action"]
-    reason = {403: "forbidden", 429: "rate_limited", 503: "service_unavailable"}.get(r.status_code, "http_error")
     _log.warning(
         "market_http provider=%s status=%d reason=%s signal=%s retry_after_present=%s "
         "pause_seconds=%d cf_ray=%s request_id=%s",
@@ -241,7 +247,7 @@ async def fetch(site: str, method: str, url: str, *, hourly: Optional[int] = Non
     if not safe_url(url, site, "fetch"):
         raise SiteUnavailable("not an approved address")
     async with _semaphore(site):
-        for _hop in range(3):  # a redirect is followed only to an approved host of the same site, at most twice
+        for hop in range(_MAX_REDIRECTS + 1):
             if queued():
                 from services import market_queue
                 await market_queue.before_hop(site, hourly)
@@ -255,7 +261,12 @@ async def fetch(site: str, method: str, url: str, *, hourly: Optional[int] = Non
                     if r.status_code in (301, 302, 303, 307, 308):
                         url = safe_url(str(httpx.URL(url).join(r.headers.get("location", ""))), site, "fetch")
                         if url is None:
+                            _report_http(site, r, "redirect_rejected")
                             raise SiteUnavailable(f"the site answered {r.status_code} to an unapproved address")
+                        if hop == _MAX_REDIRECTS:
+                            _report_http(site, r, "redirect_limit")
+                            break
+                        _report_http(site, r)
                         continue
                     return await _body(site, r)
             except httpx.TransportError as exc:
@@ -266,17 +277,18 @@ async def fetch(site: str, method: str, url: str, *, hourly: Optional[int] = Non
 
 async def _body(site: str, r: httpx.Response) -> bytes:
     """The response body, if the site said yes and it is a sensible size. A 403/429/503 rests the site."""
-    if r.status_code in (403, 429, 503):
+    pause_reason = _PAUSE_REASONS.get(r.status_code)
+    if pause_reason:
         delay = retry_after(r.headers.get("retry-after"))
-        _report_http(site, r, delay)
+        _report_http(site, r, pause_reason, delay)
         if queued():
             from services import market_queue
             await market_queue.pause(site, delay)
         else:
             _blocked_until[site] = time.monotonic() + delay
         raise SiteUnavailable(f"the site answered {r.status_code}")
+    _report_http(site, r, "http_error" if r.status_code != 200 else None)
     if r.status_code != 200:
-        _report_http(site, r)
         raise SiteUnavailable(f"the site answered {r.status_code}")
     body = bytearray()
     async for chunk in r.aiter_bytes():

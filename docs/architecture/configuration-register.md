@@ -592,6 +592,10 @@ No new setting. `LIVE_LISTINGS_ENABLED`, `MARKET_QUEUE_ENABLED` and the live lis
 | `USER_ADVERTS`, `DEALERSHIP_ADVERTS` | 100 and 200 fresh advert pages per 10 minutes | the same file |
 | `MAX_ADVERTS`, `KEEP_S`, `MAX_IN_FLIGHT`, `WAIT_S` | 10 adverts in one request, kept 24 hours, at most 100 being read; a request waits up to 2 seconds for its first advert | [advert_details.py](../../backend/services/advert_details.py) |
 
+### Market worker diagnostics (#1667)
+
+The standalone market worker enables outbound diagnostics at startup. There is no separate logging switch or credential. With `MARKET_QUEUE_ENABLED=1`, the worker still requires shared coordination. If the network logger and root logger have no stream handler, the worker adds a warning-level handler to the network logger with `ConsoleRedaction`. An existing stream handler is reused. Check the worker container's log destination and retention when investigating a pause.
+
 ### Transport rules in the workers (#1503)
 
 The https-only rule and the TLS 1.2 minimum are fixed in the gateway and buyer worker source. They add no setting, binding or secret.

@@ -64,3 +64,50 @@ class MarketDiagnostics(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(net._blocked_until)
         self.assertEqual(len(logs.output), 1)
         self.assertIn("status=502 reason=http_error", logs.output[0])
+
+    async def _fetch(self, *responses):
+        requests = []
+
+        def respond(request):
+            requests.append(request)
+            status, headers = responses[len(requests) - 1]
+            return httpx.Response(status, headers=headers, content=b"private body")
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            with patch.object(net, "client", return_value=client), patch.object(net, "queued", return_value=False), \
+                    patch.object(net, "_blocked_until", {}), patch.object(net, "_global", net.deque()):
+                try:
+                    return await net.fetch("autotrader", "GET", "https://www.autotrader.co.za/?q=private")
+                finally:
+                    self.assertEqual(len(requests), len(responses))
+                    self.assertEqual(len(net._global), len(responses))
+                    self.assertFalse(net._blocked_until)
+
+    async def test_explicit_challenge_on_200_or_followed_redirect(self):
+        for responses, expected in [
+            ([(200, {"cf-mitigated": "challenge"})], "status=200 reason=provider_challenge signal=cf_challenge"),
+            ([(302, {"location": "/private", "x-amzn-waf-action": "captcha"}), (200, {})],
+             "status=302 reason=provider_challenge signal=waf_captcha"),
+        ]:
+            with self.subTest(expected=expected), self.assertLogs(net._log) as logs:
+                self.assertEqual(await self._fetch(*responses), b"private body")
+            line, = logs.output
+            self.assertIn(expected, line)
+            self.assertIn("pause_seconds=0", line)
+            self.assertNotIn("private", line)
+
+    async def test_terminal_redirects_are_reported_once_and_ordinary_success_is_quiet(self):
+        hop = (301, {"location": "/private"})
+        with self.assertNoLogs(net._log):
+            self.assertEqual(await self._fetch(hop, hop, (200, {})), b"private body")
+        for responses, expected in [
+            ([(302, {"location": "https://private.invalid/", "cf-mitigated": "challenge"})],
+             "status=302 reason=redirect_rejected signal=cf_challenge"),
+            ([hop] * 3, "status=301 reason=redirect_limit signal=none"),
+        ]:
+            with self.subTest(expected=expected), self.assertLogs(net._log) as logs, self.assertRaises(net.SiteUnavailable):
+                await self._fetch(*responses)
+            line, = logs.output
+            self.assertIn(expected, line)
+            self.assertIn("pause_seconds=0", line)
+            self.assertNotIn("private", line)

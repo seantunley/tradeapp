@@ -239,6 +239,12 @@ Each event loop retains at most 128 [live page ranges](../../backend/core/cover_
 
 Declined, Saved and Given share the bounded page index. Standing covers can outlive their feed and use the later of the priced archive and relisting deadlines. A pending standing deal has no archive boundary. The dashboard Given preview and full cover history keep their existing readers. A separate per-loop limit of 128 query hints applies for at most 15 seconds each with a 64 KiB combined SQL, arguments and encoded display facts size check. The session query can fetch fresh card rows on a matching snapshot. Writes can force another selection. At most one opted-in read reset overlaps other work per loop. Count the reset in database traffic even when it completes after the HTTP response.
 
+## Interpreting market worker warnings (#1667)
+
+Count outbound attempts separately from dealer searches. Each redirect uses another slot in the hourly request budget, up to three requests for one page. A rejected destination or an exhausted redirect limit ends that read without another request. Logging leaves the two concurrent requests per site and the shared limit of 600 requests an hour unchanged.
+
+A `market_http` warning with zero pause seconds can indicate a challenge or failed redirect. Only 403, 429 and 503 request a site pause. Check the shared pause state before attributing a fall in throughput to backoff, since the worker logs the intended delay before writing it. A `market_transport` warning records a transport error and does not request a pause.
+
 ## Advert pages behind searches (#1529)
 
 Advert pages share the site's two slots and the 600 requests an hour with searches, and always come second. A single process reads one advert at a time. The shared worker opens the adverts' own waiting list (`adverts-ready`) only when no search is waiting, with at most 100 adverts waiting. Past 300 requests in the hour no advert page is read, so at least 300 stay for searches. One person can start 100 fresh advert reads in 10 minutes and one dealership 200. An answer serves every dealer for 24 hours: about 2 KB each, with at most 1,000 held by a single process. Cards ask for adverts as the dealer scrolls (#1540), so 100 is about two long lists read to the end, and 300 in the hour is about six for all dealers together. When a limit is reached the card says its details couldn't be loaded, and the listings and their figures are unaffected.

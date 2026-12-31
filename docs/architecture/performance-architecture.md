@@ -308,6 +308,12 @@ A third site is read for each new car, beside the other two and never after them
 - **Photos** are asked for at 420 px: 17.6 KB instead of 70 KB. The browser reads them from the site.
 - **Allowances:** 30 new searches per person and 90 per dealership in ten minutes (20 and 60 before), because each car now uses three. The limit of 600 page reads an hour stays and is now shared by three sites.
 
+## Cost of marketplace diagnostics (#1667)
+
+Each outbound response is checked for explicit challenge headers. Ordinary successes and permitted redirects produce no network warning. Only a response being logged needs its trace identifiers validated. A challenge on a refused request shares the same log line as the refusal. This saves duplicate log writes and keeps the response body out of diagnostics.
+
+The check uses headers already in memory. It adds no supplier request, retry, database write for the standalone worker or extra read of the response body. Container log volume grows with failures and challenges. The number of dealers sharing a search does not multiply the warnings.
+
 ## Advert details in the market listings (#1529, #1540)
 
 The search results never wait for the details: the app asks for them after the results are on screen. Measured on 25 December 2026:
