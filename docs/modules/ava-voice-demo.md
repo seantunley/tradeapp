@@ -31,6 +31,32 @@ The [homepage dialog](../../website/src/ava-live.html) and [direct page](../../i
 - [Voice supervisor](../../infrastructure/ava-demo/voice.mjs) restricts client commands to closing the call. A server connection must open before the browser receives its answer. The timer starts before setup. If supervision fails, one recovery attachment requests closure. Ambiguous creation or unconfirmed closure leaves admissions locked. Investigate with the provider before reopening. Process failure can interrupt a close request.
 - Twenty starts in total and sixty seconds per start give at most 1,200 seconds of scheduled calls. This is a usage limit. Actual provider charges depend on metering and closure. The single service and quota volume also have hosting costs.
 
+## Legacy preview hosting and recovery
+
+The legacy cross-origin demo only worked on a host that ignored the website's `_headers`. Enforcing those headers blocks the external voice connection. Keep the strict policy and the recorded fallback. Use the same-origin AWS flow for the website.
+
+The [website check](../../.github/workflows/website.yml) runs `python3 infrastructure/ava-demo/bundle.py > /dev/null` when either inspection source, the preview or the website changes. After integrating a newer main branch, rebuild from that revision before releasing. The generated instructions depend on the source expression layout.
+
+### Releasing a stranded legacy reservation
+
+Pause admissions first and keep them paused throughout recovery. Confirm with the provider that the specific call has ended or was never created. If the provider cannot confirm, leave the lock in place. In the private runtime, take a consistent SQLite backup of the mounted quota and use a read-write connection to the existing `/budget/preview.sqlite` file without allowing file creation.
+
+```sql
+BEGIN IMMEDIATE;
+SELECT COUNT(*) AS used, SUM(active) AS busy FROM starts;
+SELECT rowid, at FROM starts WHERE active=1;
+```
+
+Require exactly one active row and match its timestamp to the investigated reservation. Bind that row number and millisecond timestamp to the following parameters in the same session.
+
+```sql
+UPDATE starts SET active=0 WHERE rowid=:confirmed_row AND at=:confirmed_time AND active=1;
+SELECT changes() AS released;
+SELECT COUNT(*) AS used, SUM(active) AS busy FROM starts;
+```
+
+Commit only if exactly one row changed, the total is unchanged and no row is active. Otherwise roll back. Never remove starts, reset the cooldown, extend expiry or change the salt. Recheck the totals after commit. Resume only if the legacy trial still owns the allowance and is within its deadline. Never reopen both services.
+
 ## Operation and verification
 
 Run `node --test infrastructure/ava-demo/demo.test.mjs` on Node 22.18 or newer. Run `node website/check.mjs`, then `node website/build.mjs --ava-demo` for the temporary build. Ordinary builds omit the live controls. Rehearse on desktop and a phone. Check permission denial, the “Hi” cue, spoken reply, End call, Escape, close while awaiting microphone access and reopening the panel without leaving the homepage or losing the practice form. A test with simulated media cannot verify a spoken response.
