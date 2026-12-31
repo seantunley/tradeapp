@@ -213,6 +213,10 @@ The app's build tools use `ws` 7.5.16 and 8.23.4 and `js-yaml` 3.15.3 and 4.3.3.
 
 [Uptime workflow](../../.github/workflows/uptime.yml) every 10min plus manual, concurrency group uptime no cancellation, 7min job. UPTIME_API_URL default Railway, UPTIME_WEB_URL defaults to the development Cloudflare gateway, optional UPTIME_EDGE_API_URL adds /api/app-config probe checking version strings in JSON. Each probe max20s ×3 attempts, 15s wait, HTTP200 required. Opens one outage issue assigned owner, comments/closes when all recover; scheduled GitHub delay possible, not sub-minute monitoring. Direct /live does not prove gated API access; actual repo variable values not inspected. Monitor separately readiness, provider errors and user-visible actions. See [hosting](hosting-configuration-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md), [DR](disaster-recovery.md).
 
+### Public website check (#1617)
+
+[The website workflow](../../.github/workflows/website.yml) runs `node website/check.mjs` on a pull request that changes `website/` or an app file the website is built from: the logo, privacy policy, support content, inspection drawing, icons, fonts or Trust Report terms. It installs no packages, uses no secrets, deploys nothing and is not a required check. A draft skips it. Its output folder, `website/dist/`, is ignored by git. The website has no hosting yet; [its reference](../modules/public-website.md) lists what must happen before it goes live.
+
 ### Backup NOC route check (#1185)
 
 Verify the new API revision before opening the console. With collection off, an administrator should receive

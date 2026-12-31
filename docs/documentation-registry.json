@@ -948,6 +948,14 @@
       ]
     },
     {
+      "id": "public-website",
+      "doc": "docs/modules/public-website.md",
+      "globs": [
+        ".github/workflows/website.yml",
+        "website/**"
+      ]
+    },
+    {
       "id": "pwa-architecture",
       "doc": "docs/architecture/pwa-architecture.md",
       "globs": [
