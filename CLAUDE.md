@@ -44,7 +44,8 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 
 - This is a clone of the live TradeAPP app, moved off Emergent onto Postgres (`backend/docstore.py` maps the Mongo-style API onto Postgres). The code must hold no Emergent references or callbacks.
 - Never touch the live Emergent-hosted site.
-- The hosting decision of 29 Nov 2026 covers Vercel for production web, Railway for the always-on FastAPI backend, Neon Postgres and private Cloudflare R2. Data does not have to stay in South Africa. The privacy policy discloses EU hosting.
+- Owner decision, 31 December 2026 (#1628). AWS is the primary hosting target for all of TradeApp, with Railway for backup and disaster recovery. The public website runs on AWS with Cloudflare DNS. The existing app API and database still run on Railway and Neon pending the app migration. Development work is tracked in #1653. This decision alone does not authorise moving app data or traffic. Verify each service before reporting migration or recovery status.
+- Replaced hosting plan (29 Nov 2026). The original choice covered Vercel for production web, Railway for the always-on FastAPI backend, Neon Postgres and private Cloudflare R2. Data does not have to stay in South Africa. The privacy policy discloses EU hosting.
 - On 16 Dec 2026 (#1174), development web moved to Cloudflare Workers Static Assets via GitHub Actions with an independent S3 archive. The owner retired the development Vercel fallback that day. This decision leaves production unchanged.
 - The clone ships as a new app store identity, `za.co.tradeapp.app` (iOS and Android), with EAS remote build numbers.
 
@@ -132,6 +133,7 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 
 - The repo is public (owner, 28 Dec 2026; it was private from 17 Dec, with short public spells). Only the owner changes that; don't suggest it. CI and scripts that read the repo from GitHub use the job's own token (`GITHUB_TOKEN`), never an anonymous read. Anyone can read everything committed, history included.
 - Secrets live only in the environment (`backend/.env` locally, Railway variables when hosted), never in git, chat, issues or PR text.
+  - Exception (owner, 31 Dec 2026, #1628) for the dedicated website Ava preview key only. Store it in AWS Secrets Manager. Only the preview runtime needs the key to supervise calls. This does not authorise moving other credentials.
   - Exception (owner, 14 Dec 2026, #866) for email and SMS provider credentials only. An admin may install them in the cockpit after fresh strong authentication. Seal them with `core/field_crypto` in Neon, keep them write-only and audit changes. Railway variables remain an explicit fallback. If an installed key cannot be read, pause that provider. The encryption key stays outside the database in Railway.
 - Supplier keys (including trial keys) never go in the repo or in notes.
 - **Register every secret** (owner, 15 Dec 2026, #1163). A change that adds a secret, a credential or an outside account adds its entry to `backend/core/secrets_register.py` in the same pull request: what it is for, where its value lives and how to change it. CI fails on an unclassified setting, sealed key, workflow secret or Worker binding. An outside account with no setting in the code can't be detected, so the author adds it and the reviewer checks for it. The register and its cockpit screen never hold, show or accept a value.

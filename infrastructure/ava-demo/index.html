@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en-ZA">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#101815">
+  <title>Talk to Ava | TradeApp</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/demo.js"></script>
+</head>
+<body>
+  <header><b>TradeApp</b><a href="RETURN_URL">← Back to the inspection</a></header>
+  <main>
+    <section>
+      <p class="label">Live voice demo</p>
+      <h1>Talk to <span>Ava.</span></h1>
+      <p>Start the call, allow your microphone and wait for the signal. Say <strong>“Hi”</strong> and Ava will greet you.</p>
+      <aside>Then try saying <q>The left front door is scratched. Repairs will cost eight hundred rand.</q></aside>
+    </section>
+    <section class="call" aria-label="Voice controls">
+      <div class="dial" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      <h2 role="status">Ready to try it?</h2>
+      <time>Up to 60 seconds</time>
+      <div id="check" data-key="WIDGET_KEY"></div>
+      <button id="start" disabled>Start voice demo</button>
+      <button id="sound" hidden>Enable sound</button>
+      <button id="end" hidden>End call</button>
+      <p class="small">This is a practice call with an automated assistant. Starting sends live audio for processing. TradeApp doesn’t save a recording. Use made-up details only.</p>
+      <p class="small">A bot check and a temporary network identifier limit repeat calls.</p>
+      <audio autoplay></audio>
+    </section>
+  </main>
+</body>
+</html>

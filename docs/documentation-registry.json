@@ -936,6 +936,23 @@
       ]
     },
     {
+      "id": "ava-voice-demo",
+      "doc": "docs/modules/ava-voice-demo.md",
+      "globs": [
+        "infrastructure/ava-demo/**",
+        "infrastructure/website-aws/voice/**"
+      ]
+    },
+    {
+      "id": "public-website",
+      "doc": "docs/modules/public-website.md",
+      "globs": [
+        ".github/workflows/website.yml",
+        "website/**",
+        "infrastructure/website-aws/**"
+      ]
+    },
+    {
       "id": "pwa-architecture",
       "doc": "docs/architecture/pwa-architecture.md",
       "globs": [

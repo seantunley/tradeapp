@@ -1,0 +1,10 @@
+docs/architecture/technical-reference.md	| 2026-12-30 | {version} | Added the Ava voice preview reference (#1630). |
+docs/architecture/configuration-register.md	| 2026-12-30 | {version} | Separate the voice preview key reference, bot widget and expiry settings from the dealer API example (#1630). |
+docs/modules/public-website.md	| 2026-12-30 | {version} | Optional preview link to the live Ava call and microphone notice (#1630). |
+docs/modules/ava-voice-demo.md	| 2026-12-30 | {version} | Describe in-page voice, paired origins and call cleanup (#1630). |
+docs/modules/public-website.md	| 2026-12-30 | {version} | Keep the live call on the homepage and preserve practice entries (#1630). |
+docs/architecture/configuration-register.md	| 2026-12-30 | {version} | Explain the exact preview origin and widget hostname (#1630). |
+docs/architecture/technical-reference.md	| 2026-12-30 | {version} | Index the in-page demo and direct call (#1630). |
+docs/modules/ava-voice-demo.md	| 2026-12-30 | {version} | Document bundle checks, hosting constraints and recovery for the 60-second trial (#1630). |
+docs/modules/public-website.md	| 2026-12-30 | {version} | Show the one-minute limit in the homepage dialog (#1630). |
+docs/architecture/deployment-and-release.md	| 2026-12-31 | {version} | Explain the voice bundle workflow, inspection triggers and credential isolation (#1630). |

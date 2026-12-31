@@ -1,0 +1,44 @@
+name: Public website
+# Builds and checks the public website (#1617) when it, or an app file it is built from, changes. It deploys nothing.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'website/**'
+      - 'infrastructure/website-aws/**'
+      - 'mobile/yarn.lock'
+      - '.github/workflows/website.yml'
+      - 'mobile/src/components/brand/Wordmark.tsx'
+      - 'mobile/src/features/legal/privacyPolicy.ts'
+      - 'mobile/src/redesign/support/content.ts'
+      - 'mobile/assets/images/body-panels.*'
+      - 'mobile/public/icons/**'
+      - 'backend/pdf_valuation/terms.py'
+      - 'backend/routes/outside_fonts/**'
+      - 'backend/routes/inspection.py'
+      - 'backend/services/inspection_languages.py'
+      - 'infrastructure/ava-demo/**'
+permissions:
+  contents: read
+jobs:
+  check:
+    if: ${{ github.event.pull_request.draft != true }}  # a draft runs no checks; marking it ready runs them (#1310)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.18'
+      - name: Verify the voice preview still bundles from the inspection sources
+        run: python3 infrastructure/ava-demo/bundle.py > /dev/null
+      - name: Check the AWS voice dependency against the mobile lockfile
+        run: python3 infrastructure/website-aws/voice/package.py --check-lock
+      - run: node website/check.mjs
+      - run: node website/build.mjs --aws-interim
+      - run: node infrastructure/website-aws/check.mjs
+      - run: node website/build.mjs --aws-interim --ava-demo
+      - run: node infrastructure/website-aws/check.mjs --ava-demo
+      - run: node --test infrastructure/website-aws/voice/admission.test.mjs infrastructure/ava-demo/demo.test.mjs
