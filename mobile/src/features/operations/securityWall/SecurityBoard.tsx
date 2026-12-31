@@ -1,3 +1,4 @@
+import { capeDev } from "../cape";
 import { Diagnostics } from "../Diagnostics";
 import { securityEvidence } from "./evidence";
 import React, { useEffect, useRef, useState } from "react";
@@ -435,7 +436,7 @@ export function SecurityBoard(props: Props) {
           <span>
             <b className={colour}>{title}</b>
             <small>
-              {partial ? "Partial app history" : "Application"} · {worker ? "Dev Worker · " + worker.status : "Edge " + edgeNote(d).toLowerCase()}
+              {partial ? "Partial app history" : "Application"} · {capeDev ? "Cloudflare Tunnel · zone data unavailable" : worker ? "Dev Worker · " + worker.status : "Edge " + edgeNote(d).toLowerCase()}
             </small>
           </span>
         </button>

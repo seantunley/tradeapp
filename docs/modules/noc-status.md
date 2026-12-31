@@ -1,5 +1,13 @@
 # NOC overview, status page and alerts
 
+## Development hosting on 31 December 2026
+
+[The five-panel reader](../../backend/core/noc_status.py) attaches Cape Town evidence after each authorised reading. Missing or stale container evidence adds an amber warning without suppressing a failure. A failed read remains unknown. The costs panel still requires its configured owner. The desktop cockpit and phone status use the same decisions. Never infer zone firewall health from the retired gateway’s counters.
+
+[Current architecture, verification and recovery](aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 ## Identity and scope
 
 TradeAPP Engineering owns `noc-status`. This reference covers #1468 at `dbf935fafb455699abe21c9df30d8a9cb1d66452`. It merged in #1469. It documents the code, automated tests and a local run on synthetic data. No hosted setting, balance or device was inspected, and no real push or email was sent.

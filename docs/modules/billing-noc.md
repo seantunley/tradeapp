@@ -1,5 +1,13 @@
 # Billing NOC
 
+## Development hosting on 31 December 2026
+
+AWS development monitors six Cape Town Lago containers and the signed webhook path. The test organisation is separate from the public AVA trial. A container heartbeat alone cannot prove invoice processing. Inspect the existing payer mapping, sync result, daily checks and webhook evidence. A missing live job reading stays unknown. No real payments are enabled. The installed community edition currently rolls its monthly period at 02:00 SAST on the first day.
+
+[Current architecture, verification and recovery](aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 ## Identity and scope
 
 TradeAPP Engineering owns `billing-noc`. This reference covers #1066 against main `1e012a43b394f35965484a59c12a85c3350c83a6`. It merged in #1068. It documents the code and synthetic checks only. No hosted settings or balances were inspected.

@@ -4,7 +4,7 @@ import logging
 import os
 import time
 
-from core import backup_aws, backup_billing, backup_preflight, backup_providers as providers, backup_store as db
+from core import aws_backup, aws_development, backup_aws, backup_billing, backup_preflight, backup_providers as providers, backup_store as db
 
 INTERVAL = {"vault": 300, "events": 300, "points": 900, "storage": 21600, "requests": 300,
             "db": 900, "ops": 900, "billing": 900, "redis": 900, "web": 900, "kit": 3600, "spend": 21600}
@@ -44,6 +44,8 @@ def web_verified(data, now):
 
 
 def issues(values, now):
+    if aws_development.active():
+        return aws_backup.issues(values, now)
     limits = values.get("settings", {}).get("limits", DEFAULTS)
     found = {}
 
@@ -237,6 +239,21 @@ def signals(values, now):
     # the same snapshot is not new evidence. Unknown inputs never clear alarms.
     result = []
     active = issues(values, now)
+    if aws_development.active():
+        # Only confirm a recovery for a source that has its own fresh evidence.
+        doc = values.get("cape", {})
+        for key in ("collector", "journal", "events", "vault", "restore"):
+            item = active.get(key)
+            if item and item["severity"] != "critical":
+                continue
+            if key in ("events", "restore") and not 0 <= now - doc.get("at", 0) <= 180:
+                continue
+            result.append({"id": "backup_monitor" if key == "collector" else "backup_" + key,
+                           "status": "failed" if item else "healthy",
+                           "source": item["problem"] if item else "Cape Town backup checks",
+                           "checked_at": now // 60 if item else doc.get("at", now),
+                           "recovery": {"action": "Inspect the Backup NOC."}})
+        return result
     for key in [*INTERVAL, "preflight", "copy", "verify", "restore", "collect", "journal", "collector"]:
         problem = active.get(key)
         record = (values.get("heartbeat") if key == "collector" else values.get("integrity") if key == "journal"
@@ -372,7 +389,11 @@ async def cycle():
             leader = False
         else:
             leader = True
-    if leader:
+    if leader and aws_development.active():
+        async with db.connection() as conn, conn.transaction():
+            await aws_backup.capture(conn, now)
+            values = await reconcile(conn, now)
+    elif leader:
         try:
             await backup_preflight.scheduled(now)
         except Exception:

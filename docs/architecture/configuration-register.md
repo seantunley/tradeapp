@@ -1,5 +1,13 @@
 # Configuration register — living infrastructure and application variables
 
+## Development hosting on 31 December 2026
+
+The 51 original setting names are reconciled in the current deployment reference. Hosted development enforces TLS, audit guards, per-user MFA exceptions, private media and a separate test Lago organisation. Application secrets never belong in frontend variables, logs or documentation. Provider analytics and independent audit anchoring require separate scopes.
+
+[Current architecture, verification and recovery](../modules/aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **v2.2 | 2026-12-09 | repository baseline [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164)**

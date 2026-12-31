@@ -23,11 +23,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 7
     env:
-      API_URL: ${{ vars.UPTIME_API_URL || 'https://tradeapp-api-development.up.railway.app' }}
-      WEB_URL: ${{ vars.UPTIME_WEB_URL || 'https://tradeapp-test.infrastructure-040.workers.dev' }}
-      # Set only once the API Worker route is deployed. This gated endpoint catches
-      # a mismatched origin secret; the exempt /live probe cannot detect that.
-      EDGE_API_URL: ${{ vars.UPTIME_EDGE_API_URL }}
+      # Development has one public origin. Recovery URLs remain offline until explicit promotion.
+      API_URL: https://dev.tradeapp.co.za
+      WEB_URL: https://dev.tradeapp.co.za
+      # The protected app-config probe verifies the tunnel and the gateway's origin credentials.
+      EDGE_API_URL: https://dev.tradeapp.co.za
       OWNER: ${{ github.repository_owner }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}

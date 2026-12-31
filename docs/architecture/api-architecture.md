@@ -1,5 +1,13 @@
 # API architecture and contracts
 
+## Development hosting on 31 December 2026
+
+The development API is same-origin under `https://dev.tradeapp.co.za/api`. The private gateway supplies the trusted client address. The original Worker redirects safe navigation and returns 409 for writes. Reauthenticate on the new origin. Never replay queued submissions or send old cookies to the new host. Use `GET /api/operations/ready` to test database, schema and shared coordination.
+
+[Current architecture, verification and recovery](../modules/aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **Living reference — v3.0 | 2026-12-09**  

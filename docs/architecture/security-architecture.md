@@ -1,5 +1,13 @@
 # Security and data protection
 
+## Development hosting on 31 December 2026
+
+The dev app uses a Cloudflare Tunnel, authenticated origin headers and same-origin browser sessions. Dealer secrets stay with the API. Only the explicit development list bypasses MFA. Production rejects that setting. Preserve network limits and audit records during troubleshooting. Separate offsite audit proof and zone analytics remain verification gaps.
+
+[Current architecture, verification and recovery](../modules/aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **Living reference — v3.0 | 2026-12-09**  

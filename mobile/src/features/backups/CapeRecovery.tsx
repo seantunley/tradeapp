@@ -1,0 +1,37 @@
+import React from "react";
+import { type Summary, bytes, when } from "./model";
+
+export type CapeReport = {
+  at?: number; copy?: number; restore?: number; bytes?: number; media?: number;
+  timer?: boolean; matched?: boolean; restore_failed?: boolean; last_failed?: boolean;
+};
+
+export function CapeRecovery({ s, paused }: { s: Summary; paused: boolean }) {
+  const c = s.cape ?? {};
+  const fresh = !paused && !!c.at && s.now >= c.at && s.now - c.at <= 180;
+  const matched = fresh && c.matched && c.copy && !c.last_failed;
+  const time = (v?: number) => v ? when(v) + " SAST" : "Unconfirmed";
+  const rows = [
+    ["Application and operations", "AWS RDS · Cape Town", "Two PostgreSQL 18 databases · daily archive"],
+    ["Photos and documents", "Cloudflare R2 · primary", c.media ? c.media.toLocaleString() + " files in the last archive" : "No file count"],
+    ["Test billing", "Lago · Cape Town", "Active and archived databases, billing Redis"],
+    ["Encrypted copy", "S3 · Cape Town", c.bytes ? bytes(c.bytes) + " · " + time(c.copy) : "Awaiting readback"],
+    ["Independent copy", "Neon · Frankfurt", matched ? "Both readbacks matched" : "Readback unconfirmed"],
+    ["Isolated restore", time(c.restore), c.restore_failed ? "Drill failed" :
+      matched && c.restore && c.restore >= c.copy! ? "Drill recorded after this copy" : "Latest copy awaits verification"],
+    ["Cold recovery", "Railway · Amsterdam", "Initial migration only · manual activation"],
+  ];
+  return <div className="stack" style={{ overflow: "auto", paddingBottom: 16 }}>
+    <div className="panel pad stack">
+      <div className="spread wrap"><h2>Cape Town development</h2>
+        <b>{!fresh ? "Stale or missing evidence" : c.timer ? "Daily at 03:15 SAST" : "Timer unavailable"}</b></div>
+      <p>Last observation {time(c.at)} · Recovery requires an operator. Both readbacks check the archive bytes. A separate drill checks restoration.</p>
+      {rows.map(([name, location, detail]) => <div key={name} className="spread wrap" style={{ gap: 12, borderTop: "1px solid #8093a53d", padding: "12px 0" }}>
+        <b style={{ flex: "1 1 160px" }}>{name}</b><span style={{ flex: "1 1 175px" }}>{location}</span>
+        <span style={{ flex: "1.4 1 205px" }}>{detail}</span>
+      </div>)}
+    </div>
+    {s.alerts.map(a => <div key={a.source} className={"banner notice " + (a.severity === "critical" ? "red" : "amber")}>
+      <b>{a.problem}</b><span>{a.action}</span></div>)}
+  </div>;
+}

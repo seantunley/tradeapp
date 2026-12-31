@@ -1,0 +1,24 @@
+docs/architecture/api-architecture.md	| 2026-12-31 | {version} | The development API is same-origin under `https://dev.tradeapp.co.za/api`. Scope limited to the Cape Town development change (#1653). |
+docs/architecture/background-processing.md	| 2026-12-31 | {version} | The Cape Town API owns the scheduler. Scope limited to the Cape Town development change (#1653). |
+docs/architecture/billing-architecture.md	| 2026-12-31 | {version} | AWS development runs the test organisation on a private Cape Town Lago stack with an independent Redis and PostgreSQL store. Scope limited to the Cape Town development change (#1653). |
+docs/architecture/configuration-register.md	| 2026-12-31 | {version} | The 51 original setting names are reconciled in the current deployment reference. Scope limited to the Cape Town development change (#1653). |
+docs/architecture/database-architecture.md	| 2026-12-31 | {version} | Development uses distinct RDS PostgreSQL 18 databases for the application and operations in Cape Town. Scope limited to the Cape Town development change (#1653). |
+docs/architecture/deployment-and-release.md	| 2026-12-31 | {version} | The reviewed main branch remains the source for development. Scope limited to the Cape Town development change (#1653). |
+docs/architecture/disaster-recovery.md	| 2026-12-31 | {version} | The source of truth for development writes is Cape Town. Scope limited to the Cape Town development change (#1653). |
+docs/architecture/ha-slo-and-operations.md	| 2026-12-31 | {version} | The Cape Town application host and private gateway remain a shared failure domain. Scope limited to the Cape Town development change (#1653). |
+docs/architecture/integrations-architecture.md	| 2026-12-31 | {version} | The development API alone reads the six Kredo, OutVIN and inspection settings from its protected development configuration. Scope limited to the Cape Town development change (#1653). |
+docs/architecture/media-architecture.md	| 2026-12-31 | {version} | Private R2 is the primary object store for Cape Town development. Scope limited to the Cape Town development change (#1653). |
+docs/architecture/notifications-architecture.md	| 2026-12-31 | {version} | The development runtime checks the final Postmark and BulkSMS destination against a read-only list. Scope limited to the Cape Town development change (#1653). |
+docs/architecture/operations-control-centre.md	| 2026-12-31 | {version} | The Cape Town topology labels the tunnel, API, workers, RDS, Valkey and isolated Lago. Scope limited to the Cape Town development change (#1653). |
+docs/architecture/security-architecture.md	| 2026-12-31 | {version} | The dev app uses a Cloudflare Tunnel, authenticated origin headers and same-origin browser sessions. Scope limited to the Cape Town development change (#1653). |
+docs/architecture/technical-reference.md	| 2026-12-31 | {version} | Added the current Cape Town deployment and manual recovery index entry (#1653). |
+docs/architecture/workflow-architecture.md	| 2026-12-31 | {version} | The production website and the dealer development app have separate origins. Scope limited to the Cape Town development change (#1653). |
+docs/modules/aws-development.md	| 2026-12-31 | {version} | Created the development runtime, verification and manual recovery reference (#1653). |
+docs/modules/backup-noc.md	| 2026-12-31 | {version} | The Cape Town deployment reads a one-minute host observation through [the development boundary](../../backend/core/aws_development.py). Scope limited to the Cape Town development change (#1653). |
+docs/modules/billing-noc.md	| 2026-12-31 | {version} | AWS development monitors six Cape Town Lago containers and the signed webhook path. Scope limited to the Cape Town development change (#1653). |
+docs/modules/capacity.md	| 2026-12-31 | {version} | One Cape Town API owns schedules. Scope limited to the Cape Town development change (#1653). |
+docs/modules/development-recovery.md	| 2026-12-31 | {version} | AWS is the development writer. Scope limited to the Cape Town development change (#1653). |
+docs/modules/noc-status.md	| 2026-12-31 | {version} | [The five-panel reader](../../backend/core/noc_status.py) attaches Cape Town evidence after each authorised reading. Scope limited to the Cape Town development change (#1653). |
+docs/modules/running-costs.md	| 2026-12-31 | {version} | The development owner mapping was verified against the copied admin and the encrypted cost book opened. Scope limited to the Cape Town development change (#1653). |
+docs/modules/security-noc.md	| 2026-12-31 | {version} | The current request path is the Cloudflare zone and Tunnel followed by the private Cape Town gateway. Scope limited to the Cape Town development change (#1653). |
+docs/modules/web-recovery.md	| 2026-12-31 | {version} | The active development export is served from Cape Town. Scope limited to the Cape Town development change (#1653). |

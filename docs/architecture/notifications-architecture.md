@@ -1,5 +1,13 @@
 # TradeApp notifications
 
+## Development hosting on 31 December 2026
+
+The development runtime checks the final Postmark and BulkSMS destination against a read-only list. The failure mode for missing or malformed settings is no external delivery. SMTP and direct push are blocked. Only newly marked, supported queue entries are leased on AWS. Never bulk-drain copied jobs when enabling the worker. Production remains separate.
+
+[Current architecture, verification and recovery](../modules/aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 > **Proposed design for [#866](https://github.com/seantunley/tradeapp/issues/866) · 14 December 2026.** [PR #1000](https://github.com/seantunley/tradeapp/pull/1000) contains a design and [screen mockups](../design/notifications-mockups/README.md). It changes no running service. The source baseline is [main at 6962591](https://github.com/seantunley/tradeapp/tree/696259143489a71a2989e093f2ef1ac125f3da9a). Only the first table describes current code. All stages, API examples, limits and diagrams below it are proposed.
 
 ## 1. Identity and scope

@@ -93,6 +93,9 @@ async def enqueue(key: str, channel: str, to, payload: dict) -> bool:
     # The key is the row's primary key too: only _id is unique in the store, so that is what refuses a second copy.
     doc = {"_id": key, "id": key, "channel": channel, "to": to, "payload": payload, "status": "pending", "attempts": 0,
            "next_at": _now().isoformat(), "lease_token": None, "lease_until": None, "created_at": _now().isoformat()}
+    from core import aws_development
+    if aws_development.active():
+        doc["aws_development_notice"] = True
     try:
         async with docstore.transaction(db):  # a savepoint inside the caller's transaction
             await db[COLL].insert_one(doc, join_transaction=True)
@@ -244,8 +247,9 @@ async def _send_rows(due: list[dict], stop: Optional[asyncio.Event]) -> int:
 async def drain(limit: int = BATCH, *, stop: Optional[asyncio.Event] = None) -> int:
     """Send what is due; returns how many were sent."""
     now = _now().isoformat()
+    from core import aws_development
     due = await db[COLL].find(
-        {"status": "pending", "next_at": {"$lte": now}, "$or": [{"lease_until": None}, {"lease_until": {"$lt": now}}]},
+        {**aws_development.queued(), "status": "pending", "next_at": {"$lte": now}, "$or": [{"lease_until": None}, {"lease_until": {"$lt": now}}]},
         {"_id": 0},
     ).sort("next_at", 1).limit(limit).to_list(limit)
     # A slow email must not hold a push in the same batch. Split only the registered
@@ -310,7 +314,8 @@ async def _next_wait() -> float:
     if not economy.enabled():
         return EVERY_S
     wait = economy.until_shared_wake()
-    first = await db[COLL].find({"status": "pending"}, {"_id": 0, "next_at": 1}).sort("next_at", 1).limit(1).to_list(1)
+    from core import aws_development
+    first = await db[COLL].find({**aws_development.queued(), "status": "pending"}, {"_id": 0, "next_at": 1}).sort("next_at", 1).limit(1).to_list(1)
     if first:
         due = (datetime.fromisoformat(first[0]["next_at"]) - _now()).total_seconds()
         wait = min(wait, max(EVERY_S, due))  # a backlog or a leased send: keep sweeping while there is work

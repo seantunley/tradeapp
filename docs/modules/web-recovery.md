@@ -1,5 +1,13 @@
 # Development frontend recovery
 
+## Development hosting on 31 December 2026
+
+The active development export is served from Cape Town. The former Worker asset archive describes the old origin. Its success cannot certify recovery of the current export. Keep the complete export, signed release identity and configuration available separately and compare restored assets with the release manifest before reporting recovery.
+
+[Current architecture, verification and recovery](aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 ## Identity and scope
 
 `web-recovery` tracks [#1176](https://github.com/seantunley/tradeapp/issues/1176). It preserves the public Expo export independently of the development worker. The operator owns release selection and user cutover. Database, media, secret recovery, DNS, production and automated traffic switching are outside this job.

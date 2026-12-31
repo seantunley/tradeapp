@@ -17,7 +17,7 @@ import logging
 import time
 from datetime import datetime, timezone
 
-from core import backup_monitor, backup_store, economy, ops_jobs, security_wall
+from core import aws_development as dev, backup_monitor, backup_store, economy, ops_jobs, security_wall
 from core.db import db
 from core.operations_store import store
 from core.running_costs import store as cost_store
@@ -215,7 +215,8 @@ def backups(values: dict, incidents: list[dict], now: int) -> dict:
             for source in still if source not in listed]
     figures = [("Open problems", str(len(out)))]
     vault = values.get("vault", {})
-    point = ((vault.get("data") or {}).get("recovery") or {}).get("point")
+    point = (values.get("cape", {}).get("copy") if dev.active() else
+             ((vault.get("data") or {}).get("recovery") or {}).get("point"))
     if point:
         figures.append(("Newest copy", many(max(0, int((now - point) / 3600)), "hour") + " old"))
     return panel("backups", out, figures, unsure=still)
@@ -265,10 +266,30 @@ async def _backups():
 READERS = {"operations": _operations, "security": _security, "billing": _billing, "costs": _costs, "backups": _backups}
 
 
+def deployment(result, key, evidence):
+    """Add deployment evidence to the same decision read by the alert evaluator and the cockpit."""
+    warnings = []
+    for name, label in {"operations": [("api", "API"), ("gateway", "Gateway"), ("market", "Market worker"),
+                                     ("notifications", "Test notification worker")],
+                        "security": [("tunnel", "Cloudflare Tunnel")],
+                        "billing": [("lago", "Lago containers")]}.get(key, []):
+        if evidence.get(name) is not True:
+            reason = "not running" if evidence.get(name) is False else "evidence unavailable"
+            warnings.append(problem("cape_" + name, "amber", label + " · " + reason))
+    if key == "security":
+        warnings.append(problem("zone_coverage", "amber", "Zone firewall analytics unavailable"))
+    note = " ".join(x for x in (result.get("note"), dev.NOTES[key]) if x)
+    panel = {**result, "note": note, "problems": result["problems"] + warnings}
+    if warnings and result["tone"] == "green":
+        panel.update(tone="amber", headline=warnings[0]["title"])
+    return panel
+
+
 async def _read(key: str) -> dict:
     try:
         async with asyncio.timeout(economy.diagnostic_budget(6.0)):
-            return await READERS[key]()
+            result = await READERS[key]()
+            return deployment(result, key, dev.evidence()) if dev.active() else result
     except Exception as exc:  # shown as unknown, never as fine
         warn(key, exc)
         return panel(key, [], tone="unknown", headline="Couldn't be read", note="Trying again at the next check.")
