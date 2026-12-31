@@ -434,6 +434,10 @@ Three advisories published on 22 December 2026 failed both audit gates. Two are 
 
 The Pillow advisory (`GHSA-rr9w-vmjp-9cg9`) has no fixed release yet. It affects only `ImageMath` integer divide and modulo, which the server never calls. It is held as a dated exception in [the exceptions file](../../.github/audit-exceptions.json) until 31 January 2027, and is removed when Pillow ships a fix. The old `zod` exception is gone, because that advisory no longer appears.
 
+## ws and js-yaml advisories (#1650)
+
+Advisories published on 30 December 2026 failed the app's package check. The lockfile now holds fixed versions inside the ranges already asked for: `ws` 7.5.16 and 8.23.4, `js-yaml` 3.15.3 and 4.3.3. No resolution or exception was needed. Both come in only through build and test tools: Expo's command line, Metro, React Native's developer tools, jsdom, ESLint, `@expo/xcpretty` and the test coverage loader.
+
 ## domutils advisories held (#1489)
 
 Two high advisories published on 23 December 2026 affect `domutils` before 4.1.0: `GHSA-42h4-gpjh-8xhf` (`removeSubsets()`) and `GHSA-67qx-9g9r-35qr` (`getFeed()`). The app gets version 3 only through `react-native-svg` and `css-select` 5, and no `react-native-svg` release takes the fixed version yet. `css-select` runs only in that library's CSS loaders. The lint rules and `dependencyBoundary.test.ts` keep those loaders out of the app (#911). Both advisories are dated exceptions in [the exceptions file](../../.github/audit-exceptions.json) until 31 January 2027, and are removed when `react-native-svg` ships a fix.
