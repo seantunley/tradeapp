@@ -1,0 +1,258 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Isolated TradeApp voice deployment and shared 20-start allowance",
+  "Resources": {
+    "Bundles": {
+      "Type": "AWS::S3::Bucket",
+      "Properties": {
+        "PublicAccessBlockConfiguration": {
+          "BlockPublicAcls": true,
+          "BlockPublicPolicy": true,
+          "IgnorePublicAcls": true,
+          "RestrictPublicBuckets": true
+        },
+        "BucketEncryption": {
+          "ServerSideEncryptionConfiguration": [
+            {
+              "ServerSideEncryptionByDefault": {
+                "SSEAlgorithm": "AES256"
+              }
+            }
+          ]
+        },
+        "VersioningConfiguration": {
+          "Status": "Enabled"
+        },
+        "LifecycleConfiguration": {
+          "Rules": [
+            {
+              "Id": "PreviousReleases",
+              "Status": "Enabled",
+              "NoncurrentVersionExpiration": {
+                "NoncurrentDays": 30
+              }
+            }
+          ]
+        }
+      },
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain"
+    },
+    "Allowance": {
+      "Type": "AWS::DynamoDB::Table",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "BillingMode": "PAY_PER_REQUEST",
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "id",
+            "AttributeType": "S"
+          }
+        ],
+        "KeySchema": [
+          {
+            "AttributeName": "id",
+            "KeyType": "HASH"
+          }
+        ],
+        "SSESpecification": {
+          "SSEEnabled": true
+        }
+      }
+    },
+    "Runtime": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "VoicePreviewOnly",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "dynamodb:GetItem",
+                    "dynamodb:PutItem",
+                    "dynamodb:UpdateItem"
+                  ],
+                  "Resource": {
+                    "Fn::GetAtt": [
+                      "Allowance",
+                      "Arn"
+                    ]
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "secretsmanager:GetSecretValue",
+                  "Resource": {
+                    "Fn::Sub": "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:tradeapp/website/ava-preview-??????"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": {
+                    "Fn::GetAtt": [
+                      "Logs",
+                      "Arn"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "Logs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": "/aws/lambda/tradeapp-ava-preview-1628",
+        "RetentionInDays": 7
+      }
+    },
+    "Supervisor": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "FunctionName": "tradeapp-ava-preview-1628",
+        "Runtime": "nodejs22.x",
+        "Role": {
+          "Fn::GetAtt": [
+            "Runtime",
+            "Arn"
+          ]
+        },
+        "Handler": "website-aws/voice/handler.handler",
+        "MemorySize": 384,
+        "Timeout": 95,
+        "Code": {
+          "S3Bucket": {
+            "Ref": "Bundles"
+          },
+          "S3Key": {
+            "Ref": "Bundle"
+          }
+        },
+        "Environment": {
+          "Variables": {
+            "ALLOWANCE": {
+              "Ref": "Allowance"
+            },
+            "AVA_DEMO_UNTIL": {
+              "Ref": "Until"
+            },
+            "PREVIEW_HOST": {
+              "Ref": "PreviewHost"
+            }
+          }
+        }
+      }
+    },
+    "Endpoint": {
+      "Type": "AWS::Lambda::Url",
+      "Properties": {
+        "TargetFunctionArn": {
+          "Fn::GetAtt": [
+            "Supervisor",
+            "Arn"
+          ]
+        },
+        "AuthType": "AWS_IAM",
+        "InvokeMode": "RESPONSE_STREAM"
+      }
+    },
+    "EdgeInvoke": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Ref": "Supervisor"
+        },
+        "Principal": "cloudfront.amazonaws.com",
+        "SourceArn": {
+          "Fn::Sub": "arn:aws:cloudfront::${AWS::AccountId}:distribution/${DistributionId}"
+        },
+        "InvokedViaFunctionUrl": true
+      }
+    },
+    "EdgeInvokeUrl": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "Action": "lambda:InvokeFunctionUrl",
+        "FunctionName": {
+          "Ref": "Supervisor"
+        },
+        "Principal": "cloudfront.amazonaws.com",
+        "SourceArn": {
+          "Fn::Sub": "arn:aws:cloudfront::${AWS::AccountId}:distribution/${DistributionId}"
+        },
+        "FunctionUrlAuthType": "AWS_IAM"
+      }
+    }
+  },
+  "Outputs": {
+    "Bucket": {
+      "Value": {
+        "Ref": "Bundles"
+      }
+    },
+    "Budget": {
+      "Value": {
+        "Ref": "Allowance"
+      }
+    },
+    "VoiceHost": {
+      "Value": {
+        "Fn::Select": [
+          2,
+          {
+            "Fn::Split": [
+              "/",
+              {
+                "Fn::GetAtt": [
+                  "Endpoint",
+                  "FunctionUrl"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "Parameters": {
+    "DistributionId": {
+      "Type": "String",
+      "AllowedPattern": "[A-Z0-9]+"
+    },
+    "PreviewHost": {
+      "Type": "String",
+      "AllowedPattern": "[a-z0-9]+\\.cloudfront\\.net"
+    },
+    "Until": {
+      "Type": "String"
+    },
+    "Bundle": {
+      "Type": "String",
+      "AllowedPattern": "voice-[0-9a-f]{16}\\.zip"
+    }
+  }
+}

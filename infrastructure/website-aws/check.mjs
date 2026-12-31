@@ -19,7 +19,10 @@ for (const page of files.filter(f=>/\.(html|xml|txt)$/.test(f))) {
   }
   for(const [,asset] of body.matchAll(/["(](\/assets\/[\w.-]+)/g)) assert.ok(files.includes(asset.slice(1)),asset);
 }
-assert.doesNotMatch(read("index.html"),/data-live-ava|data-service=|railway\.app/);
+if (process.argv.includes("--ava-demo")) {
+  assert.match(read("index.html"),/data-service="\/ava"/);
+  assert.match(read("privacy/index.html"),/security cookie/);
+} else assert.doesNotMatch(read("index.html"),/data-live-ava|data-service=/);
 assert.match(read("index.html"),/Hear a sample/);
 for(const name of ["terms","cookies","access-to-information"]) {
   assert(!files.includes(name+"/index.html"));
@@ -29,7 +32,7 @@ for(const name of ["terms","cookies","access-to-information"]) {
 const {Resources} = JSON.parse(readFileSync(new URL("./staging.json",import.meta.url)));
 const handler = runInNewContext(Resources.Router.Properties.FunctionCode+"; handler");
 function run(uri,method="GET",host="tradeapp.co.za") {
-  return handler({request:{uri,method,querystring:{},headers:{host:{value:host}}}});
+  return handler({viewer:{ip:"192.0.2.33"},request:{uri,method,querystring:{},headers:{host:{value:host},"x-ava-source":{value:"spoof"}}}});
 }
 assert.equal(run("/").uri,"/index.html");
 assert.equal(run("/features/").uri,"/features/index.html");
@@ -38,7 +41,13 @@ for(const path of ["/register","/onboarding/"])assert.equal(run(path).headers.lo
 for(const path of ["/terms/","/access-to-information/","/cookies/","/api/session"]) assert.equal(run(path).statusCode,404);
 assert.equal(run("/login","POST").statusCode,302);
 assert.equal(run("/","GET","www.tradeapp.co.za").headers.location.value,"https://tradeapp.co.za/");
-assert.equal(run("/ava/available").statusCode,503);
+assert.equal(run("/ava/available").headers["x-ava-source"].value,"192.0.2.33");
+assert.equal(run("/ava/start").statusCode,405);
+assert.equal(run("/ava/start","POST").statusCode,403);
+const endpoint = Resources.Website.Properties.DistributionConfig.CacheBehaviors.find(b=>b.PathPattern==="/ava/*");
+assert.equal(endpoint.TargetOriginId,"SupervisedVoice");
+assert.equal(endpoint.CachePolicyId,"4135ea2d-6df8-44a3-9df3-4b5a84be39ad");
+assert.equal(Resources.VoiceAccess.Properties.OriginAccessControlConfig.SigningBehavior,"always");
 assert.equal(Resources.ShieldRules.Properties.Rules.find(r=>r.Name==="BrowserCheck").Action.Challenge!=null,true);
 assert.ok(Object.values(Resources.Site.Properties.PublicAccessBlockConfiguration).every(Boolean));
 console.log("AWS interim files, routes, blocked draft links, deployment headers and browser challenge configuration checked.");

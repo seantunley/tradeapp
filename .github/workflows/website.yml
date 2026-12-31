@@ -6,6 +6,7 @@ on:
     paths:
       - 'website/**'
       - 'infrastructure/website-aws/**'
+      - 'infrastructure/ava-demo/**'
       - '.github/workflows/website.yml'
       - 'mobile/src/components/brand/Wordmark.tsx'
       - 'mobile/src/features/legal/privacyPolicy.ts'
@@ -31,3 +32,6 @@ jobs:
       - run: node website/check.mjs
       - run: node website/build.mjs --aws-interim
       - run: node infrastructure/website-aws/check.mjs
+      - run: node website/build.mjs --aws-interim --ava-demo
+      - run: node infrastructure/website-aws/check.mjs --ava-demo
+      - run: node --test infrastructure/website-aws/voice/admission.test.mjs infrastructure/ava-demo/demo.test.mjs

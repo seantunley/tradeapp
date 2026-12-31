@@ -15,8 +15,8 @@ const production = process.argv.includes("--production");
 // The voice trial is an opt-in preview. No demo URL or third-party code enters a live build.
 const interim = process.argv.includes("--aws-interim");
 if (interim && production) throw new Error("The interim build cannot be a production release.");
-// The existing trial remains the sole budget writer. No separate AWS admission until migration.
-const liveAva = !production && !interim && process.argv.includes("--ava-demo");
+// AWS also requires a migrated server-side allowance. The ordinary interim release has no live button.
+const liveAva = !production && process.argv.includes("--ava-demo");
 const SITE = "https://tradeapp.co.za";
 const SECURITY_CONTACT_UNTIL = "2027-12-30"; // security.txt needs an end date, at most a year ahead. The check warns a month before.
 const MONTHLY = 3995; // the subscription in rand, given by the owner on 30 December 2026
@@ -72,7 +72,7 @@ const panelName = id => (id[0].toUpperCase() + id.slice(1)).replace(/_/g, " ");
 const price = `R ${String(MONTHLY).replace(/\B(?=(\d{3})+$)/g, " ")}`;
 const tokens = {
   liveAva: liveAva ? '<button class="btn main big" type="button" aria-haspopup="dialog" aria-controls="ava-live" data-live-ava>Talk to Ava live</button>' : "",
-  liveIntro: liveAva ? await read("website/src/ava-live.html") : "",
+  liveIntro: liveAva ? (await read("website/src/ava-live.html")).replace(/data-service="[^"]+"/, interim ? 'data-service="/ava"' : "$&") : "",
   livePrivacy: liveAva ? '<p>The live demo on the home page checks your browser for bots. When you start a call, your microphone audio goes to the voice service. TradeApp does not keep an audio recording. A temporary identifier derived from your network address helps limit repeat calls. Use fictional details only.</p>' : "",
   app: APP, monthly: MONTHLY, price, glassPrice: price.replace(" ", ""),
   privacy, reportTerms, support,
@@ -157,7 +157,9 @@ for (const file of await readdir(join(src, "pages"))) {
   }
   const path = name === "index" ? "/" : `/${name}/`;
   const notice = page.draft ? `<p class="draft" role="note"><strong>Draft.</strong> ${esc(page.draft)}</p>` : "";
-  const template = layout.replace("{{body}}", () => notice + body);
+  const disclosure = interim && name === "privacy" && liveAva
+    ? '<section class="read"><h2>Voice preview</h2><div class="text"><p>The browser check uses a security cookie. When you start a call, your microphone audio goes to the voice service. TradeApp keeps no audio recording. A temporary network identifier limits repeat calls. Use made-up details only.</p></div></section>' : "";
+  const template = layout.replace("{{body}}", () => notice + body + disclosure);
   const html = link(fill(interim ? template.replaceAll("{{app}}/register", "{{app}}/onboarding") : template, {
     ...tokens, title: esc(page.title), description: esc(fill(page.description, tokens)), canonical: SITE + path,
     robots: production && name !== "404" ? "index, follow" : "noindex, nofollow",

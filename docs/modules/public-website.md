@@ -158,7 +158,18 @@ Run `node website/check.mjs` first. Build with `node website/build.mjs --aws-int
 
 The CloudFormation template expects an issued certificate covering the apex and www in us-east-1. Validate with CloudFormation before applying. Use only the dedicated website distribution and bucket. Publish the contents of `website/dist` excluding `_headers`, preserving MIME types. Upload hashed assets first with one year immutable caching. HTML should revalidate in browsers and stay at the edge for at most 60 seconds. Keep browser checks uncached. The response policy adds framing, content, permissions and indexing restrictions. Only the isolated challenge path allows same-origin frames. The WAF screens malicious requests and limits repeated traffic. The public cache key excludes cookies and query strings. No authenticated API belongs in the bucket.
 
-The interim page offers the recorded example. AWS live starts are disabled in both the UI and the CloudFront function. Enabling live voice needs a separate change, a verified browser challenge and a shared atomic allowance with the temporary service. Do not duplicate the preview budget. Before cutover, check login, onboarding, old app links, service workers, both TLS names and rollback. Restore earlier object versions and the previous distribution configuration for a staging rollback. For a failed domain switch, also restore the saved DNS records and proxy states.
+The interim page offers the recorded example. For the opt-in live version, follow the [voice migration procedure](ava-voice-demo.md#aws-handover-1628) before publishing. The [edge template](../../infrastructure/website-aws/staging.json) routes only the two voice operations to the supervisor. Cookies and viewer credentials stay out of the Lambda request.
+
+```mermaid
+flowchart LR
+  Visitor --> Edge[CloudFront and WAF]
+  Edge -->|Public files| Site[Private S3]
+  Edge -->|Login or onboarding| Dev[Development app]
+  Edge -->|Browser check| Frame[Isolated challenge page]
+  Edge -->|Uncached voice requests| Supervisor[Signed Lambda origin]
+```
+
+A full DNS switch would break an app using this same hostname. Keep its routes and authentication at the existing origin until a tested migration or an explicit retirement decision. Never route dealer API traffic to the website bucket or send existing session credentials to development. Before cutover, check login, onboarding, old app links, service workers, both TLS names and rollback. Restore earlier object versions and the previous distribution configuration for a staging rollback. For a failed domain switch, also restore the saved DNS records and proxy states.
 
 ## Known gaps
 

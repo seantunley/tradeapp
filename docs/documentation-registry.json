@@ -936,7 +936,8 @@
       "id": "ava-voice-demo",
       "doc": "docs/modules/ava-voice-demo.md",
       "globs": [
-        "infrastructure/ava-demo/**"
+        "infrastructure/ava-demo/**",
+        "infrastructure/website-aws/voice/**"
       ]
     },
     {
