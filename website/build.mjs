@@ -12,6 +12,8 @@ const repo = join(here, "..");
 const src = join(here, "src");
 const dist = join(here, "dist");
 const production = process.argv.includes("--production");
+// The voice trial is an opt-in preview. No demo URL or third-party code enters a live build.
+const liveAva = !production && process.argv.includes("--ava-demo");
 const SITE = "https://tradeapp.co.za";
 const SECURITY_CONTACT_UNTIL = "2027-12-30"; // security.txt needs an end date, at most a year ahead. The check warns a month before.
 const MONTHLY = 3995; // the subscription in rand, given by the owner on 30 December 2026
@@ -65,6 +67,9 @@ const panelName = id => (id[0].toUpperCase() + id.slice(1)).replace(/_/g, " ");
 
 const price = `R ${String(MONTHLY).replace(/\B(?=(\d{3})+$)/g, " ")}`;
 const tokens = {
+  liveAva: liveAva ? '<button class="btn main big" type="button" aria-haspopup="dialog" aria-controls="ava-live" data-live-ava>Talk to Ava live</button>' : "",
+  liveIntro: liveAva ? await read("website/src/ava-live.html") : "",
+  livePrivacy: liveAva ? '<p>The live demo on the home page checks your browser for bots. When you start a call, your microphone audio goes to the voice service. TradeApp does not keep an audio recording. A temporary identifier derived from your network address helps limit repeat calls. Use fictional details only.</p>' : "",
   app: APP, monthly: MONTHLY, price, glassPrice: price.replace(" ", ""),
   privacy, reportTerms, support,
   supportTopics: FAQ_TOPICS.map(topic => `<a href="#topic-${slug(topic)}">${esc(topic)}</a>`).join(""),
@@ -98,7 +103,11 @@ async function publish(name, data) {
   await writeFile(join(dist, "assets", out), data);
 }
 for (const [name, data] of files) if (extname(name) !== ".txt") await publish(name, data);
-for (const name of ["site.css", "site.js"]) await publish(name, link(await readFile(join(src, name), "utf8")));
+if (liveAva) await publish("ava-live.js", await read("infrastructure/ava-demo/demo.js"));
+for (const name of ["site.css", "site.js"]) {
+  const extra = liveAva && name === "site.css" ? await read("website/src/ava-live.css") : "";
+  await publish(name, link(await readFile(join(src, name), "utf8") + extra));
+}
 for (const name of files.keys()) if (extname(name) === ".txt") await writeFile(join(dist, name), files.get(name));
 for (const name of ["apple-touch-icon.png", "icon-192.png"]) await cp(join(repo, "mobile/public/icons", name), join(dist, name));
 

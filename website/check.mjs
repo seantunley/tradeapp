@@ -121,6 +121,19 @@ let first = Buffer.byteLength(pages.get("/"));
 for (const name of new Set([...pages.get("/").matchAll(/"(\/assets\/[^"]+\.(?:css|js|woff2))"/g)].map(match => match[1]))) first += (await stat(join(dist, name))).size;
 if (first > 200_000) say("/", `${first} bytes of page, style, script and fonts; keep it under 200 000`);
 
+const voiceHost = "https://ava-voice-preview-development.up.railway.app";
+if (pages.get("/").includes(voiceHost)) say("/", "ordinary builds must omit the live voice trial");
+const trial = build(["--ava-demo"], { APP_URL: "https://app.example" });
+if (trial.status !== 0) say("build", "voice preview failed");
+else {
+  const home = await text("index.html");
+  const client = home.match(/data-client="(\/assets\/ava-live\.[a-f0-9]+\.js)"/)?.[1];
+  if (!client || !(await text(client.slice(1))).includes("mountAva") || !home.includes('<dialog id="ava-live"') ||
+      !home.includes('data-service="' + voiceHost + '"') || home.includes('href="' + voiceHost) ||
+      !home.includes("data-live-ava") || !home.includes('content="noindex, nofollow"') ||
+      !home.includes("Hear a sample") || !(await text("cookies/index.html")).includes("microphone audio"))
+    say("/", "check the in-page voice dialog, sample, indexing and disclosure");
+}
 build([]); // leaves a proper preview in dist, not the one with the made-up sign-in address
 if (problems.length) { console.error(problems.join("\n")); process.exit(1); }
 console.log(`${pages.size} pages checked, ${drafts} still drafts. First visit, before pictures: ${Math.round(first / 1000)} kB uncompressed.`);

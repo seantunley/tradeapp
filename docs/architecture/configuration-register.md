@@ -6,6 +6,10 @@
 
 This register records the historical repository example variables only. Values and comments are source examples, not deployed settings. Actual variable presence and provider scopes belong in private operator evidence. Never publish credentials, endpoints or recovery material.
 
+## Temporary voice demo (#1630)
+
+The [Ava preview](../modules/ava-voice-demo.md) runs in a separate development function. Configure [these four settings](../../infrastructure/ava-demo/.env.example) on that function only. The dealer API does not read them and its `backend/.env.example` excludes them. It references the development inspection key and uses its own `AVA_DEMO_TURNSTILE` secret. The public `AVA_DEMO_SITE_KEY`, UTC deadline `AVA_DEMO_UNTIL` and `AVA_DEMO_RETURN` configure this function only. The return address supplies the exact homepage origin allowed to request the browser check and start a voice call. The widget also needs that hostname. The mounted counter store must survive releases. Retire the preview widget and reference independently of dealer access.
+
 ## Recon availability (#1414)
 
 The device preference starts off for each user and dealership. Local pricing works without a provider key. The API only reads the existing private `OPENAI_INSPECTION_API_KEY` for recon lookups and photo hints when `APP_STAGE` is `development`. Restart API instances after changing their environment. Live settings remain unverified. Withdrawing a review decision (#1614) needs no setting and works without the key. See [recon estimates](../modules/recon-estimates.md).

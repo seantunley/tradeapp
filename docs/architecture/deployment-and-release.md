@@ -207,7 +207,9 @@ The app's build tools use `ws` 7.5.16 and 8.23.4 and `js-yaml` 3.15.3 and 4.3.3.
 
 ### Public website check (#1617)
 
-[The website workflow](../../.github/workflows/website.yml) runs `node website/check.mjs` on a pull request that changes `website/` or an app file the website is built from: the logo, privacy policy, support content, inspection drawing, icons, fonts or Trust Report terms. It installs no packages, uses no secrets, deploys nothing and is not a required check. A draft skips it. Its output folder, `website/dist/`, is ignored by git. The website has no hosting yet; [its reference](../modules/public-website.md) lists what must happen before it goes live.
+[The website workflow](../../.github/workflows/website.yml) runs `node website/check.mjs` on a pull request that changes `website/` or an app file the website is built from: the logo, privacy policy, support content, inspection drawing, icons, fonts or Trust Report terms. It installs no packages, uses no secrets, deploys nothing and is not a required check. A draft skips it. Its output folder, `website/dist/`, is ignored by git. See [the website reference](../modules/public-website.md) for the publication process.
+
+Changes to `infrastructure/ava-demo/`, `backend/routes/inspection.py` or `backend/services/inspection_languages.py` also trigger this workflow. It runs `python3 infrastructure/ava-demo/bundle.py` before checking the site so a change to the inspection guide cannot silently break [the voice preview](../modules/ava-voice-demo.md). The bundle goes to the null device. This check neither starts a call nor reads the preview credential.
 
 ### Backup NOC route check (#1185)
 
