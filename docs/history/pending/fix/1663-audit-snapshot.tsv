@@ -1,0 +1,4 @@
+docs/architecture/data-governance.md	| 2026-12-31 | {version} | Documented which prior audit observation belongs to a verification snapshot (#1663). |
+docs/architecture/audit-and-logging.md	| 2026-12-31 | {version} | Added concurrent sealing checks and preservation of newer evidence (#1663). |
+docs/modules/security-noc.md	| 2026-12-31 | {version} | Explained current zone coverage, empty crawler samples and audit investigation (#1056, #1663). |
+docs/modules/aws-development.md	| 2026-12-31 | {version} | Updated the read-only zone feed, edge checks and independent audit recovery guidance (#1653, #1663). |
