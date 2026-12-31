@@ -12,6 +12,7 @@ function loadWidget() {
 
 // Each opening has its own tracks, challenge and abort signal.
 export function mountAva(root, base = "") {
+  const aws = base === "/ava";
   let widgetId;
   const get = id => root.querySelector("#" + id);
   const start = get("start"), end = get("end"), sound = get("sound"), check = get("check");
@@ -54,7 +55,7 @@ export function mountAva(root, base = "") {
   sound.onclick = listen;
 
   async function call() {
-    if (!token || stopped || start.disabled) return;
+    if ((!aws && !token) || stopped || start.disabled) return;
     start.disabled = start.hidden = check.hidden = true;
     end.hidden = false;
     say("Allow your microphone");
@@ -66,6 +67,13 @@ export function mountAva(root, base = "") {
       say("Connecting to Ava…");
       clearTimeout(timeout);
       timeout = setTimeout(() => finish(unavailable), 24000);
+      // Start the short ticket lifetime only after the user grants microphone access.
+      if (aws) {
+        const r = await fetch(base + "/available", { signal: abort.signal, credentials: "same-origin" });
+        if (!r.ok) return finish(r.status === 429 ? limit : unavailable);
+        token = (await r.json()).ticket;
+        if (!token || stopped) return finish(unavailable);
+      }
       pc = new RTCPeerConnection();
       const mic = media.getAudioTracks()[0];
       mic.enabled = false;
@@ -101,9 +109,16 @@ export function mountAva(root, base = "") {
         });
       }
       if (stopped) return;
+      const body = JSON.stringify({ token, sdp: pc.localDescription.sdp });
+      const headers = { "Content-Type": "application/json" };
+      if (aws) {
+        // Lambda URL origin access control signs the exact payload delivered by CloudFront.
+        const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
+        headers["x-amz-content-sha256"] = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+      }
       const response = await fetch(base + "/start", {
-        method: "POST", headers: { "Content-Type": "application/json" }, signal: abort.signal,
-        credentials: "omit", body: JSON.stringify({ token, sdp: pc.localDescription.sdp }),
+        method: "POST", headers, signal: abort.signal,
+        credentials: aws ? "same-origin" : "omit", body,
       });
       if (!response.ok) return finish(response.status === 429 ? limit : unavailable);
       const { ms, sdp } = await response.json();
@@ -123,6 +138,37 @@ export function mountAva(root, base = "") {
   async function prepare() {
     if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) return finish("Use a browser with voice calling.");
     timeout = setTimeout(() => finish(unavailable), 15000);
+    if (aws) {
+      const frame = document.createElement("iframe");
+      frame.hidden = true;
+      frame.title = "Browser check";
+      await new Promise((resolve, reject) => {
+        const cleanup = () => {
+          window.removeEventListener("message", ready);
+          frame.remove();
+        };
+        function ready(event) {
+          if (event.origin !== location.origin || event.source !== frame.contentWindow || event.data !== "tradeapp-ava-ready") return;
+          cleanup();
+          resolve();
+        }
+        window.addEventListener("message", ready);
+        abort.signal.addEventListener("abort", () => { cleanup(); reject(new Error("Cancelled")); }, { once: true });
+        frame.src = "/ava/check.html";
+        check.append(frame);
+      });
+      if (stopped) return;
+      // Check capacity before offering microphone access. Discard this short-lived
+      // ticket and get a fresh one after permission, when the visitor is ready.
+      const probe = await fetch(base + "/available", { signal: abort.signal, credentials: "same-origin" });
+      if (probe.status !== 200) return finish(probe.status === 429 ? limit : unavailable);
+      if (!(await probe.json()).ticket || stopped) return finish(unavailable);
+      clearTimeout(timeout);
+      start.disabled = false;
+      check.hidden = true;
+      say("Ready to try it?");
+      return;
+    }
     const r = await fetch(base + "/available", { signal: abort.signal, credentials: "omit" });
     if (!r.ok) return finish(r.status === 429 ? limit : unavailable);
     const sitekey = check.dataset.key || (await r.json()).sitekey;

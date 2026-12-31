@@ -63,6 +63,43 @@ Run `node --test infrastructure/ava-demo/demo.test.mjs` on Node 22.18 or newer. 
 
 The preview closes admission before its UTC deadline. To pause sooner, expire the deadline and redeploy after confirming no active call. Remove the opt-in link on the next preview build. Retire the standalone function, its reference, bot widget and volume when the trial is over, with owner approval for resource deletion. Do not rotate the shared development inspection key merely to retire this trial. See the [configuration register](../architecture/configuration-register.md).
 
+## AWS handover (#1628)
+
+The [runtime stack](../../infrastructure/website-aws/voice/runtime.json) deploys the [supervisor](../../infrastructure/website-aws/voice/handler.mjs). Only the designated distribution may invoke its signed function URL. The homepage loads a same-origin challenge frame on demand. AWS WAF verifies the browser before the request reaches the origin. CloudFront supplies the viewer address and host. The browser sends the SHA-256 body digest for signed uploads. See [AWS signing requirements](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-lambda.html).
+
+```mermaid
+sequenceDiagram
+  participant Page
+  participant Edge as CloudFront and WAF
+  participant Gate as Lambda
+  participant Counter as DynamoDB
+  participant Voice as Voice provider
+  Page->>Edge: Browser check on opening
+  Page->>Edge: GET /ava/available before enabling Start
+  Edge-->>Page: Offer Start only when ready and discard probe ticket
+  Page->>Page: Visitor presses Start and grants microphone access
+  Page->>Edge: GET /ava/available
+  Edge->>Gate: Signed request
+  Gate->>Counter: Check allowance and rate
+  Gate-->>Page: Short-lived ticket bound to address and host
+  Page->>Edge: POST /ava/start after permission
+  Edge->>Gate: Signed body
+  Gate->>Counter: Reserve with the ticket nonce and a unique invocation ID
+  opt Lost response or version conflict
+    Gate->>Counter: Consistent read of the reservation
+    Counter-->>Gate: Recover only the same invocation and nonce
+  end
+  Gate->>Voice: Start and attach supervisor
+  Gate-->>Page: Stream answer and remaining time
+  Gate->>Voice: Close on end or deadline
+  Gate->>Counter: Release only on confirmed closure
+```
+
+1. Run `node --test infrastructure/website-aws/voice/admission.test.mjs infrastructure/ava-demo/demo.test.mjs`. Package with `python infrastructure/website-aws/voice/package.py <installed-ws-directory>` using the pinned mobile dependency `ws` 8.23.4. Check the package integrity against `mobile/yarn.lock` before bundling. Stage the private bundle in the stack's retained bucket before configuring the function. Keep the original UTC deadline. Invoke the IAM-only readiness operation to verify secret format and ledger presence. A successful check says nothing about model access.
+2. Verify the challenge in a browser, the invalid offer response and the recorded sample. A missing ledger must refuse starts. Confirm the new public site is reachable. Pause old admissions, drain any call and recheck the final total. Keep the old preview paused while AWS admits calls.
+3. Create the `preview` row only if absent. The [admission code](../../infrastructure/website-aws/voice/admission.mjs) expects a numeric version starting at one and a JSON payload containing the final used count, enabled flag, empty active slot, fresh private random seed, empty recent map and seen list, and zero checks and reset. Set notBefore to at least ten minutes after the last old reservation and allow the previous verification window to expire. Never copy addresses or credentials into a handoff. The dialog checks availability after the browser challenge and before enabling Start. Busy or unavailable responses leave the microphone untouched. The client discards the probe ticket and requests a fresh two-minute ticket after permission. Each check counts toward the verification limit. Only a successful reservation counts as a start. Three expiring leases bound concurrent checks. Cleanup failure logs a generic warning and leaves the check lease to expire after 100 seconds. The supervisor still receives the reservation. A start writes a fresh invocation ID alongside the active ticket nonce. On a lost acknowledgement or a conditional conflict, a consistent read can recover that invocation's reservation before contacting the provider. A competing replay cannot inherit the reservation. A failed read or uncertain ownership stops startup. An uncertain provider outcome still requires operator review. Confirmed release clears both identifiers.
+4. Build and verify with `node website/build.mjs --aws-interim --ava-demo` and `node infrastructure/website-aws/check.mjs --ava-demo`. Publish assets before HTML. Test microphone denial and the 60-second deadline. On rollback, pause AWS admissions with a version-checked update and publish the recorded-only site. Reconcile consumed starts and active state before any legacy restart. Never restore a stale allowance.
+
 ## Revision history
 
 | Date | Version | Change |

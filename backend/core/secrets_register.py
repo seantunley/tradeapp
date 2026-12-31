@@ -29,6 +29,7 @@ PLACES = {
     "ava_demo": "Standalone Ava preview function on Railway",
     "cockpit": "Installed in the cockpit (sealed in the database)",
     "cloudflare": "Cloudflare Worker secret",
+    "aws_secrets": "AWS Secrets Manager",
     "github": "GitHub Actions secret",
     "account": "The provider's own account (its sign-in)",
     "issued": "Issued by TradeApp (only a hash is stored)",
@@ -264,6 +265,12 @@ ENTRIES: tuple = (
            "The site key in the web build (EXPO_PUBLIC_TURNSTILE_SITE_KEY) is public and only changes with a new "
            "widget.",
            variables=("TURNSTILE_SECRET",), also=("TURNSTILE_HOSTNAMES",), provider="Cloudflare"),
+    _entry("ava-aws-preview", "ai", "Ava website preview key",
+           "Opens the limited website practice call from the AWS supervisor.",
+           ("aws_secrets",),
+           "Pause new admissions and drain any active call. Replace the dedicated preview key in Secrets Manager, "
+           "check readiness with the Lambda role, then revoke the previous preview key and resume.",
+           provider="OpenAI"),
     _entry("ava-demo-check", "edge", "Ava preview bot check",
            "Only the separate development voice preview uses this challenge. The dealer app has its own widget.",
            ("ava_demo", "account"),
