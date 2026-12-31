@@ -981,6 +981,7 @@ it("submits the reviewed price and current vehicle revision once, then refreshes
   await fireEvent.press(screen.getByLabelText("Add R 1 000"));
   await press("cover-give");
   expect(mockFetch.mock.calls.filter(([, args]) => args?.method === "POST")).toHaveLength(0);
+  expect(screen.getByTestId("confirm-cover-comparison")).toHaveTextContent("0.9% above TransUnion trade");
   mockReload.mockClear();
   await press("confirm-cover");
   const writes = mockFetch.mock.calls.filter(([, args]) => args?.method === "POST");

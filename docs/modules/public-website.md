@@ -2,11 +2,11 @@
 
 The marketing site for tradeapp.co.za (#1617). It shows dealers what a bad trade-in costs them and how to compare covers before committing, and gets them to request access. It also links to sign-in, support and the legal pages. It is separate from the app.
 
-**Status, 31 December 2026.** The owner approved the switch to the public interim website in #1628. The AWS build in #1652 links to development sign-in and onboarding. The old temporary preview is restricted to its owner.
+**Public interim site, 31 December 2026 (#1628, implementation in review).** The owner approved switching tradeapp.co.za and www to AWS and retiring the old apex app routes. Cloudflare supplies DNS. The [AWS template](../../infrastructure/website-aws/staging.json) serves the public site through CloudFront and WAF from a private S3 bucket. AWS is primary and Railway is reserved for recovery. The AWS site offers the recorded example and a 60-second live Ava preview using the transferred allowance. The legacy voice service expired and the temporary site is owner-only.
 
 ## What it is
 
-Static files with no server, database, cookies, trackers or requests to other sites. [The build](../../website/build.mjs) uses Node 22.18 or newer and nothing from npm.
+The recorded-only homepage serves static files without a database or tracking cookies. [The build](../../website/build.mjs) uses Node 22.18 or newer and nothing from npm.
 
 ```mermaid
 flowchart LR
@@ -14,8 +14,13 @@ flowchart LR
   Pages[website/src] --> Build
   Build --> Dist[website/dist]
   Dist --> Visitor[Visitor's browser]
-  Dist --> Search[Search engines and assistants]
+  Dist -->|Interim| Bucket[Private versioned S3 bucket]
+  Bucket --> Edge[CloudFront and AWS WAF]
+  Edge -->|No indexing| Visitor
+  Visitor -->|Interim links| Dev[Development login and full onboarding]
+  Dist -->|After indexing approval| Search[Search engines and assistants]
   Visitor -->|Sign in, Request access| Web[TradeApp web app]
+  Visitor -->|Opt-in preview only| Voice[Live Ava dialog on homepage]
   Visitor -->|Try a trade| Demo[Examples in page memory]
   Visitor -->|Expand Trust Report| Sample[Static Hilux example]
   Sample -->|Report options| Features[Features page]
@@ -69,7 +74,9 @@ The page scrolls normally. Mobile uses shorter messages and a closer crop of the
 
 `MONTHLY` in `website/build.mjs` is the only place the subscription price is written. The owner confirmed the monthly price applies per dealership and includes VAT. The home page, cover guide, discovery text and structured price data use the same terms. The rule that the app shows no prices outside billing hasn't changed.
 
-**Voice.** The microphone button uses the browser's own speech recognition, and only after the visitor taps it and allows the microphone. The browser maker may process the sound on its servers; TradeApp receives nothing. The page and the Cookies page say so. Where a browser has no speech recognition, the button is hidden and typing remains. If the microphone is blocked, missing or hears nothing, the page says which.
+**Live voice preview.** `node website/build.mjs --ava-demo` adds the [voice controls](../../website/src/ava-live.html) to a native dialog in Meet Ava. Opening the dialog stops the recorded sample and practice dictation and loads the [development call](ava-voice-demo.md) in this page. The browser check runs before Start. Calls last up to 60 seconds including connection setup. Starting requires microphone access. Say “Hi” after the ready signal. Closing releases the microphone and returns focus to the trigger. The local practice form and scroll position remain in place. Production and default builds omit the dialog, call styles and voice client. The standalone preview build targets the legacy host. For the public site, combine the flag with `--aws-interim` to use the protected same-origin routes.
+
+**Local practice.** The microphone button uses the browser's own speech recognition, and only after the visitor taps it and allows the microphone. The browser maker may process the sound on its servers; TradeApp receives nothing. The page and the Cookies page say so. Where a browser has no speech recognition, the button is hidden and typing remains. If the microphone is blocked, missing or hears nothing, the page says which.
 
 ## The other pages
 
@@ -83,7 +90,7 @@ Terms and conditions, Cookies and Access to information are new wording. Each ha
 
 ## Security
 
-`website/src/_headers` is applied by the host (Cloudflare Workers Static Assets does this) and by the local server.
+The local server applies `website/src/_headers`. AWS uses the response policies in the CloudFront template.
 
 | Risk | What stops it |
 | --- | --- |
@@ -137,19 +144,40 @@ Run `node website/check.mjs` and `node website/serve.mjs`. Repeat these checks a
 - Mark scratches on the left front door of the original Ava example. The total becomes R 4 350 and the remaining amount becomes R 462 650.
 - Set monthly cars to zero and then ten at R 60 000 each. The difference moves from R 3 995 below the subscription to R 596 005 above it.
 
-## Going live
+## Final public release after the interim period
 
-1. The owner and an attorney approve the draft pages, and the missing company details are filled in.
-2. The app gets its own address, because the website takes over tradeapp.co.za. Until then the interim build sends dealers to the development app.
-3. `APP_URL=<that address> node website/build.mjs --production`, then `website/dist` is uploaded. The build also writes `_redirects`, so that `/login` and `/register` on the old address go to the app.
-4. On Cloudflare: send `www` and `http` to `https://tradeapp.co.za`. Under Security, make sure crawlers used for search and assistants are allowed, and that the managed robots.txt is off, because it would add its own rules to ours.
-5. The owner approves the change of address. To go back, point the address at the app again.
-6. After the change: the owner adds tradeapp.co.za to Google Search Console and Bing Webmaster Tools and submits `https://tradeapp.co.za/sitemap.xml`. Test the home page in Google's Rich Results Test, and send the link to somebody on WhatsApp to see the picture.
+Keep indexing disabled while dealer login and onboarding use development. A dealer who submits an application today sends it to development. Obtain the final app address, approved legal text and missing company details before publishing an indexed site. Use the production build with the approved app address and update the CloudFront redirects and headers together. Verify the actual login and onboarding screens, canonical URLs, sitemap and crawler access before submitting the sitemap.
+
+## AWS interim release (#1628)
+
+Run `node website/check.mjs` first. Build with `node website/build.mjs --aws-interim`, then run `node infrastructure/website-aws/check.mjs`. This mode pins Sign in to [development login](https://dev.tradeapp.co.za/login) and Request access to [full onboarding](https://dev.tradeapp.co.za/onboarding), removes draft pages and links, and keeps indexing off. The edge redirects for login, registration and onboarding use the same development host. It cannot be combined with production. The ordinary production guard still requires approved legal pages.
+
+The CloudFormation template expects an issued certificate covering the apex and www in us-east-1. Validate with CloudFormation before applying. Use only the dedicated website distribution and bucket. Publish the contents of `website/dist` excluding `_headers`, preserving MIME types. Upload hashed assets first with one year immutable caching. HTML should revalidate in browsers and stay at the edge for at most 60 seconds. Keep browser checks uncached. The response policy adds framing, content, permissions and indexing restrictions. Only the isolated challenge path allows same-origin frames. The WAF screens malicious requests and limits repeated traffic. The public cache key excludes cookies and query strings. No authenticated API belongs in the bucket.
+
+The interim build without the voice flag offers the recorded example. The published build also uses `--ava-demo` after the [voice migration](ava-voice-demo.md#aws-handover-1628). The [edge template](../../infrastructure/website-aws/staging.json) routes only the two voice operations to the supervisor. Cookies and viewer credentials stay out of the Lambda request.
+
+```mermaid
+flowchart LR
+  Visitor --> Edge[CloudFront and WAF]
+  Edge -->|Public files| Site[Private S3]
+  Edge -->|Login or onboarding| Dev[Development app]
+  Edge -->|Browser check| Frame[Isolated challenge page]
+  Edge -->|Uncached voice requests| Supervisor[Signed Lambda origin]
+```
+
+### Cutover and rollback
+
+The owner approved the DNS switch separately from merging the code. Both names passed TLS checks. The website replaces the old apex app. Old API calls, dashboard, submissions and password-reset links on that host no longer work. Do not send old session credentials or reset tokens to development. The www redirect preserves query values, including `?source=pwa`. The apex routes that launch to development login without forwarding the query. The retired app's service worker and manifest are absent. Withheld legal paths resolve through the site's branded 404, with a link home.
+
+Publish hashed assets before the HTML files. Verify status, visible content, noindex, the login and onboarding destinations, both hostnames, the PWA redirect and the three withheld paths. GitHub checks do not publish files. Restore prior versioned HTML and the previous distribution configuration to roll back a release. A domain rollback requires the saved DNS and proxy settings and confirmation the old service is safe to reopen.
+
+### Speed and cost
+
+At [AWS WAF list prices](https://aws.amazon.com/waf/pricing/), one ACL plus three managed groups and three custom rules costs about $11 per full month through January 2027, plus $0.60 per million requests and $0.40 per million challenge responses. From 1 February 2027 one protected distribution is $0.01 per hour (about $7.30 for 730 hours), plus request charges. [Secrets Manager](https://aws.amazon.com/secrets-manager/pricing/) adds $0.40 per secret per month plus API calls. These are estimates before discounts, hosting, transfer, compute, storage and provider usage. Caching static files keeps page requests off the app. Only voice needs an uncached round trip and a conditional database write.
 
 ## Known gaps
 
-- No deployment is set up from this branch. The interim one belongs to #1628.
-- Besides `/login` and `/register`, old links to app pages at tradeapp.co.za will need redirects to the app's new address. Which ones is not worked out yet.
+- New and returning users may need to sign in again. Existing sessions, physical installed apps, account recovery and the disaster recovery procedure still need end-to-end checks.
 - The site is in English only.
 
 ## Revision history
