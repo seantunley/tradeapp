@@ -1,5 +1,13 @@
 # Application workflows and business lifecycle
 
+## Development hosting on 31 December 2026
+
+The production website and the dealer development app have separate origins. Website Sign in and Request access now point to the development login and onboarding routes. The former Worker sends safe navigation to that same site and refuses writes. Recovery requires an operator and a single writable application. The public AVA trial retains its own allowance.
+
+[Current architecture, verification and recovery](../modules/aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **Living reference — v3.0 | 2026-12-09**  
@@ -758,7 +766,7 @@ Vehicle reports can arrive before their ownership section. The initial delivery 
 
 ## Picking the Trust Report's reports (#1479)
 
-The owning dealer ticks the reports to include, or uses Run all, and generates the PDF. Reports the car already has are reused; the others are ordered. The PDF waits while one is on its way, and prints only the bought report sections. A later pick adds to them.
+The owning dealer ticks the reports to include, or uses Run all, and generates the PDF. Reports the car already has are reused; the others are ordered. The PDF waits while one is on its way, and prints only the bought report sections. A later pick adds to them. A report the car has can be switched off for one PDF, which then names it as left out (#1649).
 
 A car's ownership data bought as finance history alone shows a dealer the title holders, never the owners ([dealer view](../../backend/core/cover_view.py)). Bought as the ownership report alone, it shows the owners, never the title holders. The arrival alert names what was bought: "Finance history ready" for finance history alone, otherwise "Ownership history ready". In the first case the car's page still offers the ownership report, and ordering it opens the data already held, with one charge and no new supplier order. See the [reporting reference](reporting-architecture.md#the-trust-reports-picked-reports-1479).
 

@@ -1,5 +1,13 @@
 # Deployment, CI/CD and release management
 
+## Development hosting on 31 December 2026
+
+The reviewed main branch remains the source for development. Deployment of the Cape Town application is an operator-controlled release. The three original Railway app services have GitHub auto-deploy disabled and no active deployment. The former Railway success event does not publish an AWS release. The [development build](../../.github/workflows/ci.yml) sets both Expo origins to the Cape Town site and uses `AWS_DEV_TURNSTILE_SITE_KEY`. Development economy mode is separate from the production configuration. The recovery candidate uses the separate legacy widget and origin only on an explicitly enabled manual main build. [Publication](../../.github/workflows/web-release.yml) requires another manual action. Keep production credentials, approvals and infrastructure separate. The prior pipeline below documents the previous topology.
+
+[Current architecture, verification and recovery](../modules/aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **Living reference — v3.0 | 2026-12-09**  
@@ -191,6 +199,10 @@ change. A frontend rollback to the ticker revision restores the worklist as the 
 
 `node-forge` is 1.5.0 (#1600, #1599). Only Expo's command line and its code-signing helper use it, so it runs when the app is built and never in the app or on the server. A native build after this update is its real test.
 
+### ws and js-yaml moved in the lockfile (#1650)
+
+The app's build tools use `ws` 7.5.16 and 8.23.4 and `js-yaml` 3.15.3 and 4.3.3. The app that dealers load doesn't change, and there is no setting or release order. A new high-severity advisory fails the package check on every pull request and on `main`, so fix the package before merging anything else.
+
 ## 6. Deployment verification, rollback, monitoring
 
 1. Record approved main SHA, PRs, CI result/check URLs, changed migrations, build/runtime config diff; verify API and frontend deployments refer to intended revisions.
@@ -200,6 +212,16 @@ change. A frontend rollback to the ticker revision restores the worklist as the 
 5. Rollback app revision only if migration/data shape remains compatible. Revert Worker version if compatible with active secrets and origin state; never silently disable origin enforcement. Database restore only by explicit incident procedure after evaluating RPO and object consistency; do not run destructive scripts as deployment diagnostics.
 
 [Uptime workflow](../../.github/workflows/uptime.yml) every 10min plus manual, concurrency group uptime no cancellation, 7min job. UPTIME_API_URL default Railway, UPTIME_WEB_URL defaults to the development Cloudflare gateway, optional UPTIME_EDGE_API_URL adds /api/app-config probe checking version strings in JSON. Each probe max20s ×3 attempts, 15s wait, HTTP200 required. Opens one outage issue assigned owner, comments/closes when all recover; scheduled GitHub delay possible, not sub-minute monitoring. Direct /live does not prove gated API access; actual repo variable values not inspected. Monitor separately readiness, provider errors and user-visible actions. See [hosting](hosting-configuration-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md), [DR](disaster-recovery.md).
+
+### Public website check (#1617)
+
+[The website workflow](../../.github/workflows/website.yml) runs `node website/check.mjs` on a pull request that changes `website/` or an app file the website is built from: the logo, privacy policy, support content, inspection drawing, icons, fonts or Trust Report terms. It installs no packages, uses no secrets, deploys nothing and is not a required check. A draft skips it. Its output folder, `website/dist/`, is ignored by git. See [the website reference](../modules/public-website.md) for the publication process.
+
+Changes to `infrastructure/ava-demo/`, `backend/routes/inspection.py` or `backend/services/inspection_languages.py` also trigger this workflow. It runs `python3 infrastructure/ava-demo/bundle.py` before checking the site so a change to the inspection guide cannot silently break [the voice preview](../modules/ava-voice-demo.md). The bundle goes to the null device. This check neither starts a call nor reads the preview credential.
+
+Changes to `mobile/yarn.lock` also run the website workflow. The AWS packager checks that the locked ws 8.x version matches its pin before building. Run `python3 infrastructure/website-aws/voice/package.py --check-lock` to verify this without installing dependencies.
+
+For the interim AWS site, the workflow builds with `--aws-interim` alone and again with `--ava-demo`. It checks both outputs against the distribution rules and runs the admission and voice tests. A green run does not publish the site. Follow the [website release procedure](../modules/public-website.md) to publish assets before HTML, and the [voice handover](../modules/ava-voice-demo.md#aws-handover-1628) to update the function without resetting the allowance.
 
 ### Backup NOC route check (#1185)
 
@@ -381,7 +403,7 @@ stays in use until its own month has passed.
 
 ## Schema changes and the owner job (#1103)
 
-A server running with the restricted login (`DB_SCHEMA_MODE=runtime`, as development does) cannot create tables or indexes. Railway's pre-deploy step, `python -m scripts.database_roles check`, stops a build that needs one, and Railway keeps the previous deployment. Keep that check: it is the last guard. CI cannot see the problem, because its database has full rights.
+The Cape Town release operator must run `python -m scripts.database_roles check` in every candidate backend image with the restricted development login (`DB_SCHEMA_MODE=runtime`) before replacing a service. The [numbered release commands](../modules/aws-development.md#numbered-commands-for-an-aws-release) specify image, target and role verification. The runtime cannot create tables or indexes. If the check fails, keep the current release and investigate. A green CI database cannot establish the actual grants or schema of development. Keep the Railway pre-deploy check enabled for disaster recovery. It does not run for AWS releases.
 
 **The shape.** From `backend`, run `python -m scripts.database_roles shape` to list the business tables and indexes and the independent Operations entry `operations:backup-v<version>:<hash>`. The `shape-hash` command and the top-level `shape` field in each restricted check give the same deployment fingerprint. The business database keeps its own migration record.
 

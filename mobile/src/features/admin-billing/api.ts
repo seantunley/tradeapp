@@ -11,7 +11,7 @@ export type CreditBundle = { id?: string; name: string; credits: number; price_c
 export type CreditRequest = {
   id: string; payer: string; payer_name?: string; name: string; credits: number; price_cents: number; at: string;
   state: "requested" | "issuing" | "refused"; error?: string | null;
-  /** Nothing will invoice it any more: its client was stopped before that (#1499). */
+  /** It was refused, or never sent to Lago, so nothing invoices it any more (#1615). */
   cancellable?: boolean;
 };
 /** `move_to`: this payer no longer pays for any dealership, so its credits can't be used until they are moved to who pays
@@ -29,6 +29,8 @@ export type Client = {
   payer_mode: "group" | "dealership"; billing_email?: string | null; vat_no?: string | null;
   overrides: Record<string, number>; active: boolean; started_at?: string | null; stopped_at?: string | null;
   payers: string[]; lago_error?: string | null;
+  /** Those of its payers that are on hold (#1615). */
+  on_hold?: string[];
   /** A group's billing address, for its tax invoices (#1499). A dealership's is on its own record. */
   address_lines?: Partial<AddressLines> | null;
   /** Still billed, but its dealership is in a group now or its group was deleted: it can only be stopped (#1499). */
@@ -42,11 +44,17 @@ export type Invoice = {
   paid_cents?: number; state: InvoiceState; currency?: string; paid_at?: string | null;
   /** The sealed tax invoice PDF (#864): when it was stored, or why it couldn't be built. */
   pdf_at?: string | null; pdf_error?: string | null;
+  /** Payments taken back (#1615). */
+  reversed_payments?: ReversedPayment[];
 };
 export type InvoiceLine = { name: string; units: number; amount_cents: number; vat_cents: number };
 export type Payment = { id: string; amount_cents: number; paid_on: string; reference: string; by?: string | null; at?: string | null };
+export type ReversedPayment = Payment & { reversed_at: string; reason: string };
 export type Hold = { id: string; payer_name?: string; active: boolean; reason?: string; invoice_id?: string | null; since?: string | null; by?: string | null };
-export type InvoiceDetail = { invoice: Invoice & { lines?: InvoiceLine[] }; payments: Payment[]; hold: Hold | null };
+export type InvoiceDetail = { invoice: Invoice & { lines?: InvoiceLine[] }; payments: Payment[]; hold: Hold | null;
+  /** What reversing a payment undoes besides its amount, as the server decides it (invoices.if_reversed). */
+  reversal?: Reversal };
+export type Reversal = { reopens: boolean; credits: number | null; hold: boolean };
 export type OverdueRow = Invoice & { days_overdue: number; hold_on?: string | null; on_hold: boolean };
 export type Overdue = { invoices: OverdueRow[]; holds: Hold[] };
 export type SyncStatus = {

@@ -40,10 +40,12 @@ let mockCreditBalances: unknown[] = [];
 let mockNoBalances = false;
 let mockByHand: { id: string; name: string; at: string }[] | undefined;
 let mockAsked: unknown[] = [];
+let mockHeld: string[] = [];
 let mockDeleted = false; // the invoice and the hold are a deleted group's, on no client list
 let mockNotes: string[] = [];
 let mockFail: string[] = []; // GET addresses (their start) that fail for now
 let mockInvoiceExtra: Record<string, unknown> = {};
+let mockReversal: Record<string, unknown> = {};
 const mockOpenPdf = jest.fn((..._a: unknown[]) => Promise.resolve("opened"));
 jest.mock("@/src/utils/authedPdf", () => ({ openAuthedPdfWeb: (...a: unknown[]) => mockOpenPdf(...a) }));
 const mockCalls: { path: string; method: string; body?: any }[] = [];
@@ -73,11 +75,11 @@ jest.mock("@/src/api", () => ({
     if (method !== "GET") return { ok: true };
     if (p === "/items") return ITEMS();
     if (p === "/credits") return { ...CREDITS(), requests: [...CREDITS().requests, ...mockAsked], balances: mockNoBalances ? [] : [...CREDITS().balances, ...mockCreditBalances] };
-    if (p === "/clients") return { clients: [...mockLeftOver, ...CLIENTS().clients] };
+    if (p === "/clients") return { clients: [...mockLeftOver, ...CLIENTS().clients.map((x) => ({ ...x, on_hold: mockHeld }))] };
     const gone = mockDeleted ? { payer: "grp-gone", payer_name: "Old Motors" } : {};
     if (p.startsWith("/invoices?")) return { invoices: [{ ...INVOICE, ...gone }] };
     if (p === "/invoices/inv1") {
-      return { invoice: { ...INVOICE, ...gone, ...mockInvoiceExtra, lines: [{ name: "VIN report", units: 20, amount_cents: 100000, vat_cents: 15000 }] },
+      return { reversal: mockReversal, invoice: { ...INVOICE, ...gone, ...mockInvoiceExtra, lines: [{ name: "VIN report", units: 20, amount_cents: 100000, vat_cents: 15000 }] },
         payments: [{ id: "pay1", amount_cents: 15000, paid_on: "2026-12-03", reference: "EFT 1", at: "2026-12-03T10:00:00Z" }], hold: null };
     }
     if (p === "/balances?defer=true" && mockPending) {
@@ -169,6 +171,7 @@ describe("cockpit Billing", () => {
     mockFail = [];
     mockNotes = [];
     mockInvoiceExtra = {};
+    mockReversal = { reopens: false, credits: null, hold: false };
     mockCalls.length = 0;
   });
   afterEach(() => {
@@ -434,6 +437,35 @@ describe("cockpit Billing", () => {
     expect(screen.queryByTestId("billing-invoice-pdf")).toBeNull(); // no PDF stored yet
   });
 
+  test("invoices: a payment is reversed with a reason, after saying what it undoes; a reversed one stays listed (#1615)", async () => {
+    mockInvoiceExtra = { state: "paid", paid_cents: 115000, reversed_payments: [
+      { id: "pay0", amount_cents: 7000, paid_on: "2026-12-02", reference: "EFT 0", reversed_at: "2026-12-04T10:00:00Z", reason: "Typed twice" }] };
+    mockReversal = { reopens: true, credits: 10, hold: true };
+    await open();
+    await fireEvent.press(screen.getByTestId("billing-tab-invoices"));
+    await fireEvent.press(await screen.findByTestId("billing-invoice-row-inv1"));
+    expect(await screen.findByTestId("billing-reversed-pay0")).toHaveTextContent(/R 70\.00, EFT 0\. Typed twice/);
+    await fireEvent.press(screen.getByTestId("billing-payment-reverse-pay1"));
+    expect(screen.getByText(/owed again in TradeApp\. Lago may still show it as paid\. The credits it added are taken back.*the account goes on hold\./)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("billing-reverse-confirm")); // no reason yet
+    expect(calls("POST", "/reverse")).toHaveLength(0);
+    await fireEvent.changeText(screen.getByTestId("billing-reverse-reason"), " Wrong invoice ");
+    await fireEvent.press(screen.getByTestId("billing-reverse-confirm"));
+    await waitFor(() => expect(calls("POST", "/invoices/inv1/payments/pay1/reverse")).toHaveLength(1));
+    expect(calls("POST", "/reverse")[0].body).toEqual({ reason: "Wrong invoice" });
+    await waitFor(() => expect(calls("GET", "/invoices/inv1").length).toBeGreaterThan(1)); // read again
+  });
+
+  test("invoices: a part payment taken off an invoice Lago reported paid promises nothing it doesn't undo (#1615)", async () => {
+    mockInvoiceExtra = { state: "paid", paid_cents: 5000 };
+    await open();
+    await fireEvent.press(screen.getByTestId("billing-tab-invoices"));
+    await fireEvent.press(await screen.findByTestId("billing-invoice-row-inv1"));
+    await fireEvent.press(await screen.findByTestId("billing-payment-reverse-pay1"));
+    expect(screen.getByText(/recorded by mistake\. The invoice stays paid, because Lago reported it paid\.$/)).toBeTruthy();
+    expect(screen.queryByText(/owed again|credits it added|next daily check/)).toBeNull();
+  });
+
   test("invoices: the stored tax invoice PDF opens in a new tab", async () => {
     mockOpenPdf.mockClear();
     mockInvoiceExtra = { pdf_at: "2026-12-01T06:00:00Z" };
@@ -525,7 +557,22 @@ describe("cockpit Billing", () => {
     await waitFor(() => expect(screen.queryByTestId("billing-by-hand")).toBeNull());
   });
 
-  test("credits: only a request nothing will invoice any more can be cancelled, after a confirmation (#1499)", async () => {
+  test("clients: any payer is put on hold and reinstated, after a confirmation (#1615)", async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId("billing-tab-clients"));
+    await fireEvent.press(await screen.findByTestId("billing-client-row-grp-g1"));
+    await fireEvent.press(screen.getByTestId("billing-client-suspend-grp-g1"));
+    expect(calls("POST", "/suspend")).toHaveLength(0);
+    mockHeld = ["grp-g1", "dlr-d1"]; // the dealership's own hold is from before the group paid: it can be lifted here too
+    await fireEvent.press(screen.getByTestId("billing-hold-confirm"));
+    await waitFor(() => expect(calls("POST", "/payers/grp-g1/suspend")).toHaveLength(1));
+    expect(await screen.findByTestId("billing-client-reinstate-grp-g1")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("billing-client-reinstate-dlr-d1"));
+    await fireEvent.press(screen.getByTestId("billing-hold-confirm"));
+    await waitFor(() => expect(calls("POST", "/payers/dlr-d1/reinstate")).toHaveLength(1));
+  });
+
+  test("credits: a request that was refused or not sent yet can be cancelled, after a confirmation (#1499, #1615)", async () => {
     const asked = { payer: "grp-g1", name: "Starter", credits: 10, price_cents: 45000, at: "2026-12-20T08:00:00Z", state: "requested" };
     mockAsked = [{ ...asked, id: "cr-2", cancellable: true }, { ...asked, id: "cr-3", cancellable: false }];
     await open();

@@ -264,6 +264,9 @@ SEND_S = 20   # for all of them; under the outbox's own limit (notify_outbox.SEN
 async def _send_all(rows: list[dict], title: str, body: str, extra: dict) -> list:
     """Each device's answer, in the order of `rows`. One that hasn't answered within SEND_S is "retry": a slow provider
     never holds up the other devices, or makes the notice go to them again."""
+    from core import aws_development
+    if aws_development.selected():
+        return [None for _ in rows]  # No approved push destinations on the new development site.
     turn = asyncio.Semaphore(AT_ONCE)
 
     async def one(client, row):

@@ -772,9 +772,9 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/submissions/{sub_id}/trust-report/sections` | signed in | The Trust Report's reports for the car's own dealership: each one included, arriving, available or unavailable (with the reason). A status read: it never orders |
 | POST | `/api/submissions/{sub_id}/trust-report/sections` | signed in | Order the picked reports for the car's Trust Report (#1479). A report the car already has is reused: no supplier call, charged once if it isn't in this Trust Re |
 | POST | `/api/submissions/{sub_id}/tyre-estimate` | signed in | GPT-5.2 estimates the cost of replacing all four tyres in South Africa for this specific vehicle + rim size combo. Admin-triggered from the detail view; result  |
-| GET | `/api/submissions/{sub_id}/valuation-dealer-file.pdf` | signed in, or a download grant for this path | The owning dealership's internal copy with all covers. Use include_offer=false to omit the purchase offer. |
-| GET | `/api/submissions/{sub_id}/valuation-with-offer.pdf` | signed in, or a download grant for this path | The owning dealership's customer copy with its saved purchase offer. |
-| GET | `/api/submissions/{sub_id}/valuation.pdf` | signed in, or a download grant for this path | The owning dealership's Trust Report, including archived snapshots. |
+| GET | `/api/submissions/{sub_id}/valuation-dealer-file.pdf` | signed in, or a download grant for this path | The owning dealership's internal copy with all covers. Use include_offer=false to omit the purchase offer, include_covers=false to omit the TradeApp covers and  |
+| GET | `/api/submissions/{sub_id}/valuation-with-offer.pdf` | signed in, or a download grant for this path | The owning dealership's customer copy with its saved purchase offer. leave_out: as valuation.pdf. |
+| GET | `/api/submissions/{sub_id}/valuation.pdf` | signed in, or a download grant for this path | The owning dealership's Trust Report, including archived snapshots. Use leave_out to omit a report the car has: the PDF names it as left out. |
 | POST | `/api/submissions/{sub_id}/vehicle-insights` | signed in | GPT-5.2 pulls together publicly-known recalls, common failure modes, and things a dealer would want to check on this specific make / model / year before buying  |
 
 ## suppliers

@@ -1,5 +1,13 @@
 # API architecture and contracts
 
+## Development hosting on 31 December 2026
+
+The development API is same-origin under `https://dev.tradeapp.co.za/api`. The private gateway supplies the trusted client address. The original Worker redirects safe navigation and returns 409 for writes. Reauthenticate on the new origin. Never replay queued submissions or send old cookies to the new host. Use `GET /api/operations/ready` to test database, schema and shared coordination. The Cape Town `GET /api/operations/live` still returns `{"status":"alive"}` and HTTP 200 when the API is alive. Its uncached `X-TradeApp-Dev-Check` header reports only `ok` or `attention` from bounded local evidence. It reads no database and discloses no service names. Other environments omit the header.
+
+[Current architecture, verification and recovery](../modules/aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **Living reference — v3.0 | 2026-12-09**  
@@ -1458,7 +1466,7 @@ The buyer directory and confirmation status require one dealership. A group mana
 
 The `enabled` flag in the directory list and the confirmation status is true only when confirmation is configured and the email and SMS channels in Cockpit > Notifications can both send now; the email and the SMS code go through those providers.
 
-GET and POST on /api/submissions/{sub_id}/external-covers list and add the outside dealers' covers on a car whose deal is open (#1478). POST on /api/submissions/{sub_id}/external-covers/{cover_id} changes the amount, sends the request or removes the cover, and requires the current revision; a new amount or request also requires the dealer's current contact_version. Only managers of the car's dealership reach them; other callers never learn that a cover exists. The guest page's verify step adds the amount and who recorded it for a cover, and its answer step accepts the reason `price`.
+GET and POST on /api/submissions/{sub_id}/external-covers list and add the outside dealers' covers on a car whose deal is open (#1478). POST on /api/submissions/{sub_id}/external-covers/{cover_id} changes the amount, sends the request or removes the cover, and requires the current revision; a new amount or request also requires the dealer's current contact_version. Only managers of the car's dealership reach them; other callers never learn that a cover exists. The guest page's verify step adds the amount and who recorded it for a cover, and its answer step accepts the reason `price`. `GET /api/submissions/{sub_id}/valuation-dealer-file.pdf` can list them too (#1635): `include_external=true` adds them, for those managers only, and `include_covers=false` leaves the TradeApp covers out. It answers 403 to anyone else who asks for external covers, 409 when the car has none and 400 when neither kind is asked for.
 
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
 

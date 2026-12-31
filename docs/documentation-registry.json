@@ -2,6 +2,18 @@
   "schema_version": 2,
   "modules": [
     {
+      "id": "aws-development",
+      "doc": "docs/modules/aws-development.md",
+      "globs": [
+        "backend/core/aws_development.py",
+        "backend/core/aws_backup.py",
+        "backend/tests_docstore/test_aws_development.py",
+        "mobile/src/features/operations/cape.ts",
+        "mobile/src/features/backups/CapeRecovery.tsx",
+        "infrastructure/aws-development/**"
+      ]
+    },
+    {
       "id": "helpdesk",
       "doc": "docs/modules/helpdesk.md",
       "globs": [
@@ -933,6 +945,23 @@
       "doc": "docs/architecture/public-valuation-architecture.md",
       "globs": [
         "backend/routes/public_valuation.py"
+      ]
+    },
+    {
+      "id": "ava-voice-demo",
+      "doc": "docs/modules/ava-voice-demo.md",
+      "globs": [
+        "infrastructure/ava-demo/**",
+        "infrastructure/website-aws/voice/**"
+      ]
+    },
+    {
+      "id": "public-website",
+      "doc": "docs/modules/public-website.md",
+      "globs": [
+        ".github/workflows/website.yml",
+        "website/**",
+        "infrastructure/website-aws/**"
       ]
     },
     {

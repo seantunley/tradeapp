@@ -76,6 +76,9 @@ async def check(s: BulkSmsSettings) -> None:
 
 async def send(s: BulkSmsSettings, msg: Message) -> Outcome:
     to = e164(msg.to)
+    from core import aws_development
+    if not aws_development.allowed("sms", to):
+        raise Refused("recipient_invalid")
     if not to:
         raise Refused("recipient_invalid")
     try:

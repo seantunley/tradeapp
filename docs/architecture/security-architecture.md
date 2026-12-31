@@ -1,5 +1,13 @@
 # Security and data protection
 
+## Development hosting on 31 December 2026
+
+The dev app uses a Cloudflare Tunnel, authenticated origin headers and same-origin browser sessions. Dealer secrets stay with the API. Only the explicit development list bypasses MFA. Production rejects that setting. Preserve network limits and audit records during troubleshooting. Separate offsite audit proof and zone analytics remain verification gaps.
+
+[Current architecture, verification and recovery](../modules/aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **Living reference — v3.0 | 2026-12-09**  
@@ -120,7 +128,7 @@ Dealer application documents (#728) are sealed per object in the R2 `application
 
 ### Report and media integrity (#923 and #925)
 
-The owner report path takes media keys from server-side manifests after the ownership check. [Photo storage](../../backend/core/photo_store.py) binds recon photos to matching lines and verifies captured original keys on a fresh build. A matching stored copy still requires a valid PDF hash, the same audience, a fresh session check and recomputed inputs. Agent reports stay on the separate display-only path. [Report tests](../../backend/tests_docstore/test_stored_documents.py) cover cross-dealer refusal, changed images during a download and corrupt original bytes. The profit analysis PDF route no longer exists (#833), so a dealer cannot reach a profit figure or a stored profit PDF; any older stored copy stays in `stored_documents` and no route serves it.
+The owner report path takes media keys from server-side manifests after the ownership check. [Photo storage](../../backend/core/photo_store.py) binds recon photos to matching lines and verifies captured original keys on a fresh build. A matching stored copy still requires a valid PDF hash, the same audience, a fresh session check and recomputed inputs. This holds for an older kept version as for the latest (#1649). Agent reports stay on the separate display-only path. [Report tests](../../backend/tests_docstore/test_stored_documents.py) cover cross-dealer refusal, changed images during a download and corrupt original bytes. The profit analysis PDF route no longer exists (#833), so a dealer cannot reach a profit figure or a stored profit PDF; any older stored copy stays in `stored_documents` and no route serves it.
 
 Concurrent [object writes](../../backend/core/r2.py) retain object-name-bound sealing and the sweep lock. A staged reference remains single-use and scoped to both the uploader and dealership. Timing records contain sizes, counts, flags and durations only.
 

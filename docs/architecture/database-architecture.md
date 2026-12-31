@@ -1,5 +1,13 @@
 # Database structure and persistence
 
+## Development hosting on 31 December 2026
+
+Development uses distinct RDS PostgreSQL 18 databases for the application and operations in Cape Town. Production accounts remain separate. The application uses a restricted runtime role. Restore checks use isolated databases. The original Neon source is preserved and the independent Frankfurt recovery projects hold the earlier restored copies and encrypted archives.
+
+[Current architecture, verification and recovery](../modules/aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **Living reference — v2.2 | 2026-12-09**  
@@ -362,7 +370,7 @@ sequenceDiagram
  W->>P: Commit
 ```
 
-Not every route uses write_guard; inspect multi-step paths rather than implying universal atomicity. Since #1117's review, the stock routes (transfer, untransfer, mark-sold, stock edit) and the vehicle edit's final step each run in one write_guard transaction that also holds the car's cover-state lock, so `stock_items` is in TX_COLLECTIONS (moved from the non-transactional allowlist; the set of tables is unchanged, so no owner job is needed). Since #1499 a catalogue change reads the stored hidden makes and models and writes them back in one transaction under the `makes-catalogue` lock, so `catalogue_settings` moved to TX_COLLECTIONS in the same way. R2 and supplier calls are not PostgreSQL transactions. Transaction table preparation includes TX_COLLECTIONS in startup; test tx_inventory checks coverage.
+Not every route uses write_guard; inspect multi-step paths rather than implying universal atomicity. Since #1117's review, the stock routes (transfer, untransfer, mark-sold, stock edit) and the vehicle edit's final step each run in one write_guard transaction that also holds the car's cover-state lock, so `stock_items` is in TX_COLLECTIONS (moved from the non-transactional allowlist; the set of tables is unchanged, so no owner job is needed). `billing_state` moved the same way (#1615): reversing a payment and an admin's lift of a hold change, in their own transaction, what the daily billing run recorded for an invoice. Since #1499 a catalogue change reads the stored hidden makes and models and writes them back in one transaction under the `makes-catalogue` lock, so `catalogue_settings` moved to TX_COLLECTIONS in the same way. R2 and supplier calls are not PostgreSQL transactions. Transaction table preparation includes TX_COLLECTIONS in startup; test tx_inventory checks coverage.
 
 ### Separating schema ownership from runtime access
 

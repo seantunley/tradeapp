@@ -1,0 +1,107 @@
+# Ava voice preview
+
+TradeAPP Engineering maintains the temporary development demo for #1630. It is a practice call for a fictional vehicle. The anonymous visitor cannot open the signed-in inspection, load a vehicle or save findings.
+
+## Path through the demo
+
+```mermaid
+flowchart LR
+  Preview[Opt-in homepage button] --> Page[Same-page voice dialog]
+  Standalone[Direct demo page] --> Check
+  Page --> Check[Managed browser check]
+  Check --> Start[Start and allow microphone]
+  Start --> Gate[Validate origin, offer and token]
+  Gate --> Limit[Reserve a start on private volume]
+  Limit --> Voice[Create supervised guided call]
+  Voice -->|Audio only| Page
+  Voice --> Timer[Close on end or deadline]
+  Timer -->|Confirmed closure| Limit
+```
+
+The [bundler](../../infrastructure/ava-demo/bundle.py) packages the development function and reads the voice setting, guided instructions and language rules from the inspection source. Run `python infrastructure/ava-demo/bundle.py` to emit one source file for the development function. The bundle contains no credentials. Rebuild and check the greeting when the source instructions change.
+
+The [homepage dialog](../../website/src/ava-live.html) and [direct page](../../infrastructure/ava-demo/index.html) run the same browser module. The opt-in website build copies it to a content-hashed local asset. The browser imports it when the visitor opens the panel. Both entry points offer microphone consent after a bot check. The [client](../../infrastructure/ava-demo/demo.js) waits for the session-start signal before unmuting. The visitor says “Hi” first. Ava is instructed to reply in the visitor’s language and ask about bodywork. The browser ends the call on End call, dialog dismissal, hiding an active call or leaving the page. Reopening creates fresh controls and a new challenge. No recording or live audio is sent to the static host. The sample form on the main website stays separate.
+
+## Boundaries and controls
+
+- [Service](../../infrastructure/ava-demo/service.mjs) requires the development environment, its assigned hostname, the launch settings and a persistent volume at `/budget`. Only the preview function receives the separate widget secret and a Railway reference to the development inspection key. It has no dealer session or application database binding.
+- The exact HTTPS origin of `AVA_DEMO_RETURN` is paired to the preview. The widget must allow this hostname and the direct demo hostname. Only the paired origin gets cross-origin access to `GET /available` (public widget key), the `OPTIONS /start` preflight and `POST /start` (offer and answer). No credentials or wildcard access. Each challenge must match the requesting origin's hostname. Both entry points use the same budget. Revoke the widget hostname when retiring the preview.
+- [Admission](../../infrastructure/ava-demo/guard.mjs) checks the exact origin, request size, audio and data channels, browser challenge success, hostname and action. A maximum of 24 verifications per minute and three concurrent verifications limit pressure on the bot check. The edge supplies the client address.
+- One transaction reserves each start before any paid call. The quota holds across restarts. A keyed digest of the address limits repeat starts for ten minutes. A digest of the single-use challenge prevents parallel replay. Only these digests, a timestamp, an active flag and a random key persist in the quota file. The service does not store audio, session descriptions or transcripts.
+- [Voice supervisor](../../infrastructure/ava-demo/voice.mjs) restricts client commands to closing the call. A server connection must open before the browser receives its answer. The timer starts before setup. If supervision fails, one recovery attachment requests closure. Ambiguous creation or unconfirmed closure leaves admissions locked. Investigate with the provider before reopening. Process failure can interrupt a close request.
+- Twenty starts in total and sixty seconds per start give at most 1,200 seconds of scheduled calls. This is a usage limit. Actual provider charges depend on metering and closure. The single service and quota volume also have hosting costs.
+
+## Legacy preview hosting and recovery
+
+The legacy cross-origin demo only worked on a host that ignored the website's `_headers`. Enforcing those headers blocks the external voice connection. Keep the strict policy and the recorded fallback. Use the same-origin AWS flow for the website.
+
+The [website check](../../.github/workflows/website.yml) runs `python3 infrastructure/ava-demo/bundle.py > /dev/null` when either inspection source, the preview or the website changes. After integrating a newer main branch, rebuild from that revision before releasing. The generated instructions depend on the source expression layout.
+
+### Releasing a stranded legacy reservation
+
+Pause admissions first and keep them paused throughout recovery. Confirm with the provider that the specific call has ended or was never created. If the provider cannot confirm, leave the lock in place. In the private runtime, take a consistent SQLite backup of the mounted quota and use a read-write connection to the existing `/budget/preview.sqlite` file without allowing file creation.
+
+```sql
+BEGIN IMMEDIATE;
+SELECT COUNT(*) AS used, SUM(active) AS busy FROM starts;
+SELECT rowid, at FROM starts WHERE active=1;
+```
+
+Require exactly one active row and match its timestamp to the investigated reservation. Bind that row number and millisecond timestamp to the following parameters in the same session.
+
+```sql
+UPDATE starts SET active=0 WHERE rowid=:confirmed_row AND at=:confirmed_time AND active=1;
+SELECT changes() AS released;
+SELECT COUNT(*) AS used, SUM(active) AS busy FROM starts;
+```
+
+Commit only if exactly one row changed, the total is unchanged and no row is active. Otherwise roll back. Never remove starts, reset the cooldown, extend expiry or change the salt. Recheck the totals after commit. Resume only if the legacy trial still owns the allowance and is within its deadline. Never reopen both services.
+
+## Operation and verification
+
+Run `node --test infrastructure/ava-demo/demo.test.mjs` on Node 22.18 or newer. Run `node website/check.mjs`, then `node website/build.mjs --ava-demo` for the temporary build. Ordinary builds omit the live controls. Rehearse on desktop and a phone. Check permission denial, the “Hi” cue, spoken reply, End call, Escape, close while awaiting microphone access and reopening the panel without leaving the homepage or losing the practice form. A test with simulated media cannot verify a spoken response.
+
+The preview closes admission before its UTC deadline. To pause sooner, expire the deadline and redeploy after confirming no active call. Remove the opt-in link on the next preview build. Retire the standalone function, its reference, bot widget and volume when the trial is over, with owner approval for resource deletion. Do not rotate the shared development inspection key merely to retire this trial. See the [configuration register](../architecture/configuration-register.md).
+
+## AWS handover (#1628)
+
+The [runtime stack](../../infrastructure/website-aws/voice/runtime.json) deploys the [supervisor](../../infrastructure/website-aws/voice/handler.mjs). Only the designated distribution may invoke its signed function URL. The homepage loads a same-origin challenge frame on demand. AWS WAF verifies the browser before the request reaches the origin. CloudFront supplies the viewer address and host. The browser sends the SHA-256 body digest for signed uploads. See [AWS signing requirements](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-lambda.html).
+
+```mermaid
+sequenceDiagram
+  participant Page
+  participant Edge as CloudFront and WAF
+  participant Gate as Lambda
+  participant Counter as DynamoDB
+  participant Voice as Voice provider
+  Page->>Edge: Browser check on opening
+  Page->>Edge: GET /ava/available before enabling Start
+  Edge-->>Page: Offer Start only when ready and discard probe ticket
+  Page->>Page: Visitor presses Start and grants microphone access
+  Page->>Edge: GET /ava/available
+  Edge->>Gate: Signed request
+  Gate->>Counter: Check allowance and rate
+  Gate-->>Page: Short-lived ticket bound to address and host
+  Page->>Edge: POST /ava/start after permission
+  Edge->>Gate: Signed body
+  Gate->>Counter: Reserve with the ticket nonce and a unique invocation ID
+  opt Lost response or version conflict
+    Gate->>Counter: Consistent read of the reservation
+    Counter-->>Gate: Recover only the same invocation and nonce
+  end
+  Gate->>Voice: Start and attach supervisor
+  Gate-->>Page: Stream answer and remaining time
+  Gate->>Voice: Close on end or deadline
+  Gate->>Counter: Release only on confirmed closure
+```
+
+1. Run `node --test infrastructure/website-aws/voice/admission.test.mjs infrastructure/ava-demo/demo.test.mjs`. Package with `python infrastructure/website-aws/voice/package.py <installed-ws-directory>` using the pinned mobile dependency `ws` 8.23.4. Check the package integrity against `mobile/yarn.lock` before bundling. Stage the private bundle in the stack's retained bucket before configuring the function. Keep the original UTC deadline. Invoke the IAM-only readiness operation to verify secret format and ledger presence. A successful check says nothing about model access.
+2. Verify the challenge in a browser, the invalid offer response and the recorded sample. A missing ledger must refuse starts. Confirm the new public site is reachable. Pause old admissions, drain any call and recheck the final total. Keep the old preview paused while AWS admits calls.
+3. Create the `preview` row only if absent. The [admission code](../../infrastructure/website-aws/voice/admission.mjs) expects a numeric version starting at one and a JSON payload containing the final used count, enabled flag, empty active slot, fresh private random seed, empty recent map and seen list, and zero checks and reset. Set notBefore to at least ten minutes after the last old reservation and allow the previous verification window to expire. Never copy addresses or credentials into a handoff. The dialog checks availability after the browser challenge and before enabling Start. Busy or unavailable responses leave the microphone untouched. The client discards the probe ticket and requests a fresh two-minute ticket after permission. Each check counts toward the verification limit. Only a successful reservation counts as a start. Three expiring leases bound concurrent checks. Cleanup failure logs a generic warning and leaves the check lease to expire after 100 seconds. The supervisor still receives the reservation. A start writes a fresh invocation ID alongside the active ticket nonce. On a lost acknowledgement or a conditional conflict, a consistent read can recover that invocation's reservation before contacting the provider. A competing replay cannot inherit the reservation. A failed read or uncertain ownership stops startup. An uncertain provider outcome still requires operator review. Confirmed release clears both identifiers.
+4. Build and verify with `node website/build.mjs --aws-interim --ava-demo` and `node infrastructure/website-aws/check.mjs --ava-demo`. Publish assets before HTML. Test microphone denial and the 60-second deadline. On rollback, pause AWS admissions with a version-checked update and publish the recorded-only site. Reconcile consumed starts and active state before any legacy restart. Never restore a stale allowance.
+
+## Revision history
+
+| Date | Version | Change |
+| --- | --- | --- |
+| 2026-12-30 | 1.0 | Initial development trial and guard tests (#1630). |

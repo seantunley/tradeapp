@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 import docstore
-from core import backup_aws, backup_billing, backup_monitor as monitor, backup_preflight, backup_providers, backup_store as db, ops_operator
+from core import aws_development, backup_aws, backup_billing, backup_monitor as monitor, backup_preflight, backup_providers, backup_store as db, ops_operator
 from core.auth import require_admin
 from core.db import db as primary
 from core.operations_store import SchemaOutdated
@@ -42,6 +42,8 @@ async def session():
 
 
 def actions():
+    if aws_development.active():
+        return dict(copy=False, verify=False, repair=False, retry=False)
     return {"verify": all((os.getenv("BACKUP_DRILL_FUNCTION"), os.getenv("BACKUP_DRILL_ACCESS_KEY_ID"),
                            os.getenv("BACKUP_DRILL_SECRET_ACCESS_KEY"))),
             "repair": os.getenv("BACKUP_REPAIR_REQUESTS") == "enabled",
@@ -90,7 +92,8 @@ async def overview(current: dict = Depends(require_admin), authorization: Option
     if check := values.get("preflight"):
         sources["preflight"] = {"at": check["at"], "success": check.get("success"),
                                 "fresh": 0 <= now-check["at"] <= 21900, "code": check["status"], "data": {}}
-    return {"enabled": True, "now": now, "sources": sources, "alerts": monitor.status(values, now),
+    return {"enabled": True, "now": now, "sources": sources,
+            **({"cape": values.get("cape", {})} if aws_development.active() else {}), "alerts": monitor.status(values, now),
             "settings": values.get("settings", {"limits": monitor.DEFAULTS, "revision": 0}),
             "diagnostic": backup_preflight.report(check, allow_plan=strong) if check else None,
             "integrity": values.get("integrity"), "heartbeat": values.get("heartbeat", {}).get("at"),
@@ -147,6 +150,8 @@ async def export(filters: Filters, current: dict = Depends(require_admin)):
 async def check(current: dict = Depends(require_admin),
                 source: Literal["vault", "web", "storage", "requests", "db", "ops", "billing", "redis", "kit"] = "vault"):
     """Recheck the reader and vault or one fixed backup source without advancing the collector heartbeat."""
+    if aws_development.active():
+        raise HTTPException(409, "Cape Town uses the host timer. Refresh the recorded evidence.")
     if source != "vault":
         async with session() as conn:
             if not await db.claim(conn, "diagnose-" + source, 60):
@@ -235,6 +240,8 @@ async def record_control(conn, body, actor, operation):
 @router.post("/controls")
 async def control(body: Control, current: dict = Depends(ops_operator.operator)):
     """Acknowledge a finding, change thresholds or submit a confirmed development action."""
+    if aws_development.active() and body.action in ("copy", "retry", "verify", "repair"):
+        raise HTTPException(409, "This action belongs to the original recovery site.")
     operation = uuid.uuid4().hex
     async with docstore.transaction(primary):
         await ops_operator.confirm(primary, current)

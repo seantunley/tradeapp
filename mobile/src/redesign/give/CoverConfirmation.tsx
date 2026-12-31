@@ -22,8 +22,9 @@ export function CoverConfirmation({ shown, available, canGive, busy, title, car,
   const delta = amount != null && benchmark ? (amount / benchmark - 1) * 100 : null;
   const photo = car?.front_photo ?? car?.thumbnail;
   const benchmarkLabel = valueLabel(basis, values.estimate);
-  const comparison = delta == null ? null : Math.abs(delta) < 0.05 ? `Matches the ${benchmarkLabel.toLowerCase()}`
-    : `${Math.abs(delta).toFixed(1)}% ${delta < 0 ? "below" : "above"} ${benchmarkLabel.toLowerCase()}`;
+  const inSentence = benchmarkLabel.replace("Estimated", "estimated"); // TransUnion keeps its capitals
+  const comparison = delta == null ? null : Math.abs(delta) < 0.05 ? `Matches the ${inSentence}`
+    : `${Math.abs(delta).toFixed(1)}% ${delta < 0 ? "below" : "above"} ${inSentence}`;
   const renewal = previous != null && amount === previous;
   const revision = previous != null && !renewal;
   return (

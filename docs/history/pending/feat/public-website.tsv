@@ -1,0 +1,2 @@
+docs/architecture/technical-reference.md	| 2026-12-30 | {version} | Public website added to the index, with its own module reference (#1617). |
+docs/architecture/deployment-and-release.md	| 2026-12-30 | {version} | The public website's own check on pull requests; it deploys nothing (#1617). |

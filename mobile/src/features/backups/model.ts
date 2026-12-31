@@ -123,6 +123,7 @@ export type Preflight = import("../operations/Diagnostics").Report & {
   revision?: string;
 };
 export type Summary = {
+  cape?: import("./CapeRecovery").CapeReport;
   enabled: true;
   spend_limit?: number;
   now: number;

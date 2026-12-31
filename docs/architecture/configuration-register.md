@@ -1,10 +1,26 @@
 # Configuration register — living infrastructure and application variables
 
+## Development hosting on 31 December 2026
+
+The 51 original setting names are reconciled in the current deployment reference. Hosted development enforces TLS, audit guards, per-user MFA exceptions, private media and a separate test Lago organisation. Application secrets never belong in frontend variables, logs or documentation. Provider analytics and independent audit anchoring require separate scopes.
+
+[Current architecture, verification and recovery](../modules/aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **v2.2 | 2026-12-09 | repository baseline [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164)**
 
 This register records the historical repository example variables only. Values and comments are source examples, not deployed settings. Actual variable presence and provider scopes belong in private operator evidence. Never publish credentials, endpoints or recovery material.
+
+## Temporary voice demo (#1630)
+
+The [Ava preview](../modules/ava-voice-demo.md) runs in a separate development function. Configure [these four settings](../../infrastructure/ava-demo/.env.example) on that function only. The dealer API does not read them and its `backend/.env.example` excludes them. It references the development inspection key and uses its own `AVA_DEMO_TURNSTILE` secret. The public `AVA_DEMO_SITE_KEY`, UTC deadline `AVA_DEMO_UNTIL` and `AVA_DEMO_RETURN` configure this function only. The return address supplies the exact homepage origin allowed to request the browser check and start a voice call. The widget also needs that hostname. The mounted counter store must survive releases. Retire the preview widget and reference independently of dealer access.
+
+## AWS website voice preview (#1628)
+
+The [AWS runtime](../../infrastructure/website-aws/voice/runtime.json) sets `ALLOWANCE` to the dedicated DynamoDB table, `PREVIEW_HOST` to the website distribution host and `AVA_DEMO_UNTIL` to the existing trial deadline in UTC. The owner approved AWS Secrets Manager only for the dedicated website preview key on 31 December 2026. The Lambda role reads its current version. Other credentials remain subject to the repository rules. Store a single plain key. Follow the [secrets register](../../backend/core/secrets_register.py) for rotation. The browser receives neither a permanent key nor a reusable provider token. The [handover procedure](../modules/ava-voice-demo.md#aws-handover-1628) describes activation and rollback.
 
 ## Recon availability (#1414)
 
@@ -18,6 +34,7 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | --- | --- | --- | --- | --- |
 | `APP_STAGE` | Review classification | Private | Blank | Database (local runs use embedded Postgres when DATABASE_URL is empty) production (default) or development/test. In production the server refuses to start with test bypasses set, and public forms are refused while Turnstile is not configured. Any other value stops start-up. production (default) or development: development marks the hosted development server, which keeps APP_ENV=production. Only testing features read it (the ChatGPT subscription); remove it for the commercial launch. |
 | `APP_ENV` | Review classification | Private | production | See source and feature-specific reference. |
+| `APP_PUBLIC_URL` | Public origin | Cape Town development | Blank | Use `https://dev.tradeapp.co.za` without credentials, query or path. Development controls also require `APP_STAGE=development` and `TRADEAPP_SCALE_NAMESPACE=aws-cpt-dev`. Keep these separate from production. |
 | `DATABASE_URL` | Yes / protect | Private | Secret / withheld | In production it must end with ?sslmode=verify-full (TLS with the server's certificate checked). |
 | `DB_NAME` | Review classification | Private | tradeapp | See source and feature-specific reference. |
 | `DB_POOL_SIZE` | Review classification | Private | 10 | See source and feature-specific reference. |
@@ -385,7 +402,9 @@ The development-only publisher is [web-release.yml](../../.github/workflows/web-
 | --- | --- | --- |
 | `EXPO_PUBLIC_BACKEND_URL` | GitHub variable | Defaults to the existing tradeapp-test Worker address. The deploy gate requires the approved address and checks that the bundle includes it. Update the CSP and gate together if the address moves. |
 | `EXPO_PUBLIC_TURNSTILE_SITE_KEY` | GitHub variable | Public site key of the development widget registered for the gateway. Required for retention. Never use the verification secret. |
-| `EXPO_PUBLIC_APP_ECONOMY_MODE` | GitHub variable | Match the development client setting. A change requires a fresh export. |
+| `AWS_DEV_TURNSTILE_SITE_KEY` | GitHub variable | Public site identifier for the Cape Town web export. Keep the private verification key at the development API. |
+| `RAILWAY_DR_PUBLICATION_ENABLED` | GitHub variable | Off unless explicitly activated for a manual recovery build and publication. |
+| `EXPO_PUBLIC_APP_ECONOMY_MODE` | GitHub variable | Development uses on-demand monitoring. A change requires a fresh export. |
 | `CLOUDFLARE_ACCOUNT_ID` | GitHub variable | Account containing the development web origin. |
 | `CLOUDFLARE_WEB_DEV_TOKEN` | GitHub environment secret | Restrict the cloudflare-web-dev environment to main. Use Workers Scripts Write for this account only. Rotation is tracked in the [register](../../backend/core/secrets_register.py). No runtime or PR receives this value. |
 | `CLOUDFLARE_WEB_DEV_ENABLED` | GitHub variable | Absent or anything other than true disables retention and automatic deployment. |

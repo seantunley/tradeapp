@@ -25,7 +25,7 @@ from core.read_pair import read_pair
 from core.util import now_utc
 from models.registration import AddressLines
 
-from billing import capture, clients, config, credits, items, sync
+from billing import capture, clients, config, credits, items, suspension, sync
 
 router = APIRouter(prefix="/api", tags=["billing"])
 
@@ -120,11 +120,12 @@ async def _left_over(recs: dict, listed: set, names: dict) -> list:
 @router.get("/admin/billing/clients")
 async def list_clients(response: Response, current: dict = Depends(require_admin)):
     _no_store(response)
-    groups, dealerships, recs = await docstore.read_together(
-        db, [("dealer_groups", {}), ("dealerships", {}), (clients.COLL, {})],
+    groups, dealerships, recs, holds = await docstore.read_together(
+        db, [("dealer_groups", {}), ("dealerships", {}), (clients.COLL, {}), (suspension.COLL, {"active": True})],
         projections=[{"_id": 0, "id": 1, "name": 1, "dealership_ids": 1, "address_lines": 1}, {"_id": 0, "id": 1, "name": 1},
-                     {"_id": 0, "lago_prices": 0}],
-        pages={0: ([("name", 1)], 1000), 1: ([("name", 1)], 5000), 2: (None, 6000)})
+                     {"_id": 0, "lago_prices": 0}, {"_id": 0, "id": 1, "active": 1}],
+        pages={0: ([("name", 1)], 1000), 1: ([("name", 1)], 5000), 2: (None, 6000), 3: (None, 6000)})
+    held = {h["id"] for h in holds}
     addresses = {"grp-" + g["id"]: g.get("address_lines") for g in groups}
     recs = {r["id"]: r for r in recs}
     names = {d["id"]: d.get("name") for d in dealerships}
@@ -141,6 +142,7 @@ async def list_clients(response: Response, current: dict = Depends(require_admin
                     "billing_email": r.get("billing_email"), "vat_no": r.get("vat_no"), "overrides": r.get("overrides") or {},
                     "address_lines": addresses.get(cid),
                     "active": bool(r.get("active")), "started_at": r.get("started_at"), "stopped_at": r.get("stopped_at"),
+                    "on_hold": [p for p in (cid, *(f"dlr-{m['id']}" for m in members)) if p in held],
                     "left_over": cid not in listed, "payers": r.get("synced") or [], "lago_error": r.get("lago_error")})
     return {"clients": out}
 

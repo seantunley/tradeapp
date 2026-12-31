@@ -1,8 +1,8 @@
 /** Billing > Credits (#1479): the bundles managers may buy (name, credits, price excluding VAT, on or off), each payer's
  *  credit balance with an adjustment (credits and a reason, on the ledger and the audit trail), and credit invoices asked
  *  for but not yet issued. Credits are added when an admin records the invoice's payment, never before. Credits left with a
- *  payer that no longer pays for any dealership say so, and are moved to who pays now only from here (#1499). So is a
- *  request cancelled that nothing will invoice any more, because its client was stopped first. */
+ *  payer that no longer pays for any dealership say so, and are moved to who pays now only from here (#1499). A
+ *  request that was refused, or not sent to Lago yet, can be cancelled here (#1615). */
 import React, { useState } from "react";
 import { Switch, Text, View } from "react-native";
 import HandCoins from "lucide-react-native/icons/hand-coins";
@@ -188,7 +188,9 @@ export function CreditsTab({ names, payers, clients }: { names: Record<string, s
       </ActionDialog>
       <ActionDialog visible={!!cancel} testPrefix="billing-credit-request-cancel" onClose={() => setCancel(null)}
         title={`Cancel ${cancel ? `${name(cancel.payer)}'s request for ${cancel.name}` : ""}?`} confirmLabel="Cancel request"
-        message="Billing was stopped before its invoice was made, so it would wait for good. No invoice is made and no credits are added. The manager who asked isn't told."
+        message={cancel?.state === "refused"
+          ? "It leaves this list, and no credits are added. If Lago made an invoice for it, void that invoice in Lago first. The manager who asked isn't told."
+          : "It has not been sent to Lago yet. No invoice is made and no credits are added. The manager who asked isn't told."}
         run={async () => {
           if (!cancel) return;
           await send(`/credits/requests/${encodeURIComponent(cancel.id)}/cancel`, "POST");

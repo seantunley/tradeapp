@@ -62,6 +62,7 @@ The governance check is staged in PR #795, not a claim that mandatory repository
 ## Dedicated module references
 
 - [Development recovery](../modules/development-recovery.md) covers the Cape Town copy and verifier, the NOC reading, media fallback and the restricted second API. Activation is separate from the branch implementation.
+- [Cape Town development and manual recovery](../modules/aws-development.md) is the current hosting and incident reference for 31 December 2026. It supersedes the earlier Railway primary diagrams for development. Production remains separate.
 - [Backup NOC](../modules/backup-noc.md) maps per-provider evidence to the independent backup journal, dashboard, status summary and restricted recovery actions in #1168. Deployment requires a separate operations-store migration.
 - [Backup deduplication](../modules/backup-deduplication.md) covers the second storage format, independent restores, version-aware cleanup and the limits of the storage measurements under review in #1162.
 
@@ -70,6 +71,8 @@ The governance check is staged in PR #795, not a claim that mandatory repository
 - [Security NOC and incident replay](../modules/security-noc.md) covers application evidence, the optional Cloudflare zone feed and separate activation checks (#1053).
 - [External dealer directory and outside purchase confirmation](../modules/outside-sales.md)
 - [Ownership history service hours](../modules/ownership-hours.md) covers the check schedule, report availability, dealer notifications and Operations controls.
+- [Public website](../modules/public-website.md) covers the marketing site built in `website/`, what it reads from the app, its checks and what must happen before it goes live (#1617).
+- [Ava voice preview](../modules/ava-voice-demo.md) covers the in-page voice dialog, direct development call, budget and shutdown (#1630).
 - [Private Cover Certificates](../modules/cover-certificates.md): active-cover authorisation, on-demand PDF generation and download audit.
 
 - [Rewards, referrals and voucher ledger](rewards-architecture.md)

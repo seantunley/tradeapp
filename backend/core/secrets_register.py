@@ -26,8 +26,10 @@ PLACES = {
     "railway": "Railway variable",
     "billing_job": "Private billing backup job on Railway",
     "kit_job": "Private configuration recovery writer on Railway",
+    "ava_demo": "Standalone Ava preview function on Railway",
     "cockpit": "Installed in the cockpit (sealed in the database)",
     "cloudflare": "Cloudflare Worker secret",
+    "aws_secrets": "AWS Secrets Manager",
     "github": "GitHub Actions secret",
     "account": "The provider's own account (its sign-in)",
     "issued": "Issued by TradeApp (only a hash is stored)",
@@ -263,6 +265,18 @@ ENTRIES: tuple = (
            "The site key in the web build (EXPO_PUBLIC_TURNSTILE_SITE_KEY) is public and only changes with a new "
            "widget.",
            variables=("TURNSTILE_SECRET",), also=("TURNSTILE_HOSTNAMES",), provider="Cloudflare"),
+    _entry("ava-aws-preview", "ai", "Ava website preview key",
+           "Opens the limited website practice call from the AWS supervisor.",
+           ("aws_secrets",),
+           "Pause new admissions and drain any active call. Replace the dedicated preview key in Secrets Manager, "
+           "check readiness with the Lambda role, then revoke the previous preview key and resume.",
+           provider="OpenAI"),
+    _entry("ava-demo-check", "edge", "Ava preview bot check",
+           "Only the separate development voice preview uses this challenge. The dealer app has its own widget.",
+           ("ava_demo", "account"),
+           "Rotate the preview widget secret, update AVA_DEMO_TURNSTILE on the standalone function and redeploy it. "
+           "Retire the widget with the preview. Do not change the sign-in widget.",
+           provider="Cloudflare"),
 
     # ---- Email, SMS and push ---------------------------------------------------------------------------------------
     _entry("postmark", "messages", "Postmark server token",
@@ -342,7 +356,8 @@ ENTRIES: tuple = (
     _entry("openai", "ai", "OpenAI API key", "Runs the text AI features when OpenAI is the chosen provider.",
            ("railway", "account"), _NEW_KEY, variables=("OPENAI_API_KEY",), provider="OpenAI"),
     _entry("openai-inspection", "ai", "OpenAI inspection API key",
-           "Dedicated credential for the development-only live voice and vehicle photo inspection features. Independent of the text AI provider choice.",
+           "Development-only voice and photo inspections. The isolated Ava preview references the development "
+           "credential for guided voice. Rotate both consumers together.",
            ("railway", "account"), _NEW_KEY, variables=("OPENAI_INSPECTION_API_KEY",), provider="OpenAI"),
     _entry("gemini", "ai", "Google Gemini API key",
            "Reads licence-disc photos. GOOGLE_API_KEY is accepted as another name for the same key.",
@@ -563,6 +578,7 @@ _PLAIN_ADDRESSES = {
     "OUTSIDE_CONFIRMATION_ORIGIN": "isolated purchase confirmation website",
     "OUTSIDE_REGISTRATION_ENABLED": "offer dealer registration after a confirmed purchase",
     "APP_BASE_URL": "the public address of the web app",
+    "APP_PUBLIC_URL": "public site origin used to identify Cape Town development, without credentials",
     "PUBLIC_BASE_URL": "the public address of the web app",
     "PUSH_IMAGE_URL": "a public image",
     "OPS_BACKUP_STATUS_URL": "a status address shown on the console; it must carry no credential",

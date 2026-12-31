@@ -1,3 +1,4 @@
+import { capeDev } from "../cape";
 import { DesktopRegister } from "./DesktopRegister";
 import React, { useState } from "react";
 import { Text, View } from "react-native";
@@ -64,7 +65,7 @@ export function TopologyView({
         legacy={legacy}
         setMinutes={setMinutes}
       />
-      {!legacy && <EdgeReading />}
+      {!legacy && (capeDev ? <Card title="Cloudflare Tunnel" hint="The gateway forwards web and API traffic to Cape Town. Domain firewall totals require zone analytics."><Text style={s.meta}>R2 holds the original media. Railway and Neon are manual recovery destinations.</Text></Card> : <EdgeReading />)}
     </View>
   );
 }
