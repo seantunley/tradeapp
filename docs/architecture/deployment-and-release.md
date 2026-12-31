@@ -211,6 +211,10 @@ The app's build tools use `ws` 7.5.16 and 8.23.4 and `js-yaml` 3.15.3 and 4.3.3.
 
 Changes to `infrastructure/ava-demo/`, `backend/routes/inspection.py` or `backend/services/inspection_languages.py` also trigger this workflow. It runs `python3 infrastructure/ava-demo/bundle.py` before checking the site so a change to the inspection guide cannot silently break [the voice preview](../modules/ava-voice-demo.md). The bundle goes to the null device. This check neither starts a call nor reads the preview credential.
 
+Changes to `mobile/yarn.lock` also run the website workflow. The AWS packager checks that the locked ws 8.x version matches its pin before building. Run `python3 infrastructure/website-aws/voice/package.py --check-lock` to verify this without installing dependencies.
+
+For the interim AWS site, the workflow builds with `--aws-interim` alone and again with `--ava-demo`. It checks both outputs against the distribution rules and runs the admission and voice tests. A green run does not publish the site. Follow the [website release procedure](../modules/public-website.md) to publish assets before HTML, and the [voice handover](../modules/ava-voice-demo.md#aws-handover-1628) to update the function without resetting the allowance.
+
 ### Backup NOC route check (#1185)
 
 Verify the new API revision before opening the console. With collection off, an administrator should receive

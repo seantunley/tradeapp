@@ -10,6 +10,10 @@ This register records the historical repository example variables only. Values a
 
 The [Ava preview](../modules/ava-voice-demo.md) runs in a separate development function. Configure [these four settings](../../infrastructure/ava-demo/.env.example) on that function only. The dealer API does not read them and its `backend/.env.example` excludes them. It references the development inspection key and uses its own `AVA_DEMO_TURNSTILE` secret. The public `AVA_DEMO_SITE_KEY`, UTC deadline `AVA_DEMO_UNTIL` and `AVA_DEMO_RETURN` configure this function only. The return address supplies the exact homepage origin allowed to request the browser check and start a voice call. The widget also needs that hostname. The mounted counter store must survive releases. Retire the preview widget and reference independently of dealer access.
 
+## AWS website voice preview (#1628)
+
+The [AWS runtime](../../infrastructure/website-aws/voice/runtime.json) sets `ALLOWANCE` to the dedicated DynamoDB table, `PREVIEW_HOST` to the website distribution host and `AVA_DEMO_UNTIL` to the existing trial deadline in UTC. The owner approved AWS Secrets Manager only for the dedicated website preview key on 31 December 2026. The Lambda role reads its current version. Other credentials remain subject to the repository rules. Store a single plain key. Follow the [secrets register](../../backend/core/secrets_register.py) for rotation. The browser receives neither a permanent key nor a reusable provider token. The [handover procedure](../modules/ava-voice-demo.md#aws-handover-1628) describes activation and rollback.
+
 ## Recon availability (#1414)
 
 The device preference starts off for each user and dealership. Local pricing works without a provider key. The API only reads the existing private `OPENAI_INSPECTION_API_KEY` for recon lookups and photo hints when `APP_STAGE` is `development`. Restart API instances after changing their environment. Live settings remain unverified. Withdrawing a review decision (#1614) needs no setting and works without the key. See [recon estimates](../modules/recon-estimates.md).
