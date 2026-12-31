@@ -2,7 +2,7 @@
 
 The marketing site for tradeapp.co.za (#1617). It shows dealers what a bad trade-in costs them and how TradeApp prevents it, and gets them to request access. It also links to sign-in, support and the legal pages. It is separate from the app.
 
-**Status, 31 December 2026:** built and checked on a local server. The owner has a temporary copy on here.now for viewing, which expires on 6 January 2027 and is hidden from search engines. That host doesn't apply our `_headers`. Nothing is deployed from this branch. tradeapp.co.za no longer opens the app: on 31 December 2026 it serves a later version of this site, the interim build of #1628 (in review), and sends sign-in and access requests to the development app. Whether that switch was meant is still with the owner.
+**Status, 31 December 2026:** built and checked on a local server. The owner has a temporary copy on here.now for viewing, which expires on 6 January 2027 and is hidden from search engines. That host doesn't apply our `_headers`. Nothing is deployed from this branch. tradeapp.co.za no longer opens the app: on 31 December 2026 it serves a later version of this site, the interim build of #1628 (in review), and sends sign-in and access requests to the development app. The owner approved that switch (#1628).
 
 ## What it is
 
