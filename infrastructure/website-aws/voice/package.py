@@ -10,7 +10,9 @@ root = Path(__file__).resolve().parents[3]
 demo = root / "infrastructure/ava-demo"
 voice = root / "infrastructure/website-aws/voice"
 ws = Path(sys.argv[1]).resolve()
-assert json.loads((ws / "package.json").read_text())["version"] == "8.23.1"
+package = json.loads((ws / "package.json").read_text())
+if package.get("name") != "ws" or package.get("version") != "8.23.4":
+    raise ValueError("Expected ws 8.23.4 from the mobile lockfile")
 guide = run_path(str(demo / "bundle.py"))["build"]().splitlines()
 exports = [f"export {line}" for line in guide if line.startswith(("const liveModel =", "const guided ="))]
 assert len(exports) == 2

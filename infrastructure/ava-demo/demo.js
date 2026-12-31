@@ -158,6 +158,11 @@ export function mountAva(root, base = "") {
         check.append(frame);
       });
       if (stopped) return;
+      // Check capacity before offering microphone access. Discard this short-lived
+      // ticket and get a fresh one after permission, when the visitor is ready.
+      const probe = await fetch(base + "/available", { signal: abort.signal, credentials: "same-origin" });
+      if (probe.status !== 200) return finish(probe.status === 429 ? limit : unavailable);
+      if (!(await probe.json()).ticket || stopped) return finish(unavailable);
       clearTimeout(timeout);
       start.disabled = false;
       check.hidden = true;
