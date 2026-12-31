@@ -426,6 +426,10 @@ Three advisories published on 22 December 2026 failed both audit gates. Two are 
 
 The Pillow advisory (`GHSA-rr9w-vmjp-9cg9`) has no fixed release yet. It affects only `ImageMath` integer divide and modulo, which the server never calls. It is held as a dated exception in [the exceptions file](../../.github/audit-exceptions.json) until 31 January 2027, and is removed when Pillow ships a fix. The old `zod` exception is gone, because that advisory no longer appears.
 
+## ws and js-yaml advisories (#1650)
+
+Advisories published on 30 December 2026 failed the app's package check. The lockfile now holds fixed versions inside the ranges already asked for: `ws` 7.5.16 and 8.23.4, `js-yaml` 3.15.3 and 4.3.3. No resolution or exception was needed. Both come in only through build and test tools: Expo's command line, Metro, React Native's developer tools, jsdom, ESLint, `@expo/xcpretty` and the test coverage loader.
+
 ## domutils advisories held (#1489)
 
 Two high advisories published on 23 December 2026 affect `domutils` before 4.1.0: `GHSA-42h4-gpjh-8xhf` (`removeSubsets()`) and `GHSA-67qx-9g9r-35qr` (`getFeed()`). The app gets version 3 only through `react-native-svg` and `css-select` 5, and no `react-native-svg` release takes the fixed version yet. `css-select` runs only in that library's CSS loaders. The lint rules and `dependencyBoundary.test.ts` keep those loaders out of the app (#911). Both advisories are dated exceptions in [the exceptions file](../../.github/audit-exceptions.json) until 31 January 2027, and are removed when `react-native-svg` ships a fix.
@@ -446,7 +450,7 @@ The wheel tests check independent tyre and rim photos, zero and fractional tread
 
 ## Deal outcome and profit removal checks (#833)
 
-`test_no_profit.py` records a sold deal that still carries a buy-in, then checks that the profit analysis route answers 404 for the owner and for an admin, that the deal outcome counts, the Deal outcomes list and the admin per-dealership roll-up carry no profit field, that a car and the deal reply carry no profit block, and that the buy-in and a stored profit PDF row are still there afterwards. In `mobile/__tests__/`, `redesignDealOutcomes.test.tsx` checks that every bucket shows the recorded value and that no Profit column or signed figure appears.
+`test_no_profit.py` records a sold deal that still carries a buy-in, then checks that the profit analysis route answers 404 for the owner and for an admin, that the deal outcome counts, the Deal outcomes list and the admin per-dealership roll-up carry no profit field, that a car and the deal reply carry no profit block, and that the buy-in and a stored profit PDF row are still there afterwards. In `mobile/__tests__/`, `redesignDealOutcomes.test.tsx` checks that every bucket shows My Offer and that no Profit column or signed figure appears.
 
 ## Dealer sign-in regression checks (#398)
 
@@ -663,9 +667,13 @@ The [server tests](../../backend/tests_docstore/test_unseen_completed.py) cover 
 
 [test_service_record](../../backend/tests_docstore/test_service_record.py) covers what the server accepts and refuses, who receives the record and what the Trust Report prints. [test_submission_condition](../../backend/tests_docstore/test_submission_condition.py) covers the ticks going when the history is changed to "No Service History", and not coming back. [serviceIntervals](../../mobile/__tests__/serviceIntervals.test.tsx) covers the list, with names as the catalogue has them, the blocks, Change, a car that isn't in the list, Skip, a saved draft, and the wording on the screens that show the result.
 
-## Where a car was loaded (#1563, in review)
+## Where a car was loaded (#1563)
 
 [test_loaded_location](../../backend/tests_docstore/test_loaded_location.py) covers an admin's read, every dealer answer of the loading and a covering dealership, a repeated submit, an edit, broken values and the audit trail. It also sends cars from drafts: the first position stays when the car is finished somewhere else, only the dealer who owns the draft gets it, and another car in the same form doesn't, also when the save that says so failed; a draft of another dealership, a second form left open on a draft that took another car, and the next car sent after a lost answer get none of it; no draft answer and no trash entry holds it. [carLocation.test](../../mobile/__tests__/carLocation.test.ts) covers one read per car, the 100 ms limit and later tries, a device call that fails, the browser's answers and the admin wording. [submitLocation.test](../../mobile/__tests__/submitLocation.test.tsx) runs the real Submit form: a draft opened on the last step and midway, one read across a sent draft, none for an edit, a silent device that must not delay the send, a failing device, and a draft save that carries the position once it is known without a save of its own. The web header test expects `geolocation=(self)`. How accurate a real phone is can only be checked by hand.
+
+## Moving people and correcting applications (#1612)
+
+[test_person_move.py](../../backend/tests_docstore/test_person_move.py) reads a person's Deal outcomes, stock and VIN reports, moves them and reads again: nothing of the old dealership may answer. It also covers each refusal (nothing may change), a person without a living dealership, two moves at once, and a move racing the switch-off of the new dealership. [test_list_windows.py](../../backend/tests_docstore/test_list_windows.py) now expects a dealer's own car at another dealership to be absent from Deal outcomes; it used to expect it there.
 
 ## Revision history
 

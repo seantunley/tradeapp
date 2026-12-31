@@ -9,7 +9,7 @@ import trash
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
-from core import draft_photos, photo_store, save_runs
+from core import draft_photos, photo_store, save_runs, tenancy
 from core.auth import get_current_user
 from core.db import db
 from core.util import now_utc
@@ -78,7 +78,7 @@ async def list_drafts(current: dict = Depends(get_current_user), before: Optiona
     if current.get("role") == "admin":
         # Admins do not have their own drafts to submit vehicles.
         return {"drafts": []}
-    query = {"dealer_id": current["id"]}
+    query = inspection_recordings.draft_scope(current)
     if before and before_id:
         query["$or"] = [{"updated_at": {"$lt": before}}, {"updated_at": before, "id": {"$lt": before_id}}]
     drafts = await db.submission_drafts.find(query, draft_photos.LIST_PROJECTION).sort(
@@ -167,9 +167,12 @@ async def _save(payload: SubmissionDraft, current: dict, save: Optional[str] = N
     audio_ids = data.get("inspection_recording_ids")
     if audio_ids:
         await photo_store.tables()
-    await docstore.prepare(db, ["submission_drafts", "trash"] if checkpoint and not payload.id else ["submission_drafts"])
+    await docstore.prepare(db, ["users", "submission_drafts", "trash"] if checkpoint and not payload.id else ["users", "submission_drafts"])
     # New photo files are stored first, with no transaction or photo lock held (#923, #1499).
     async with photo_store.staged(media), docstore.transaction(db):
+        # The person may have been moved while the photos were stored (#1612). A move ends their sessions under this same
+        # row lock and then takes their drafts, so this save is either swept with them or refused here.
+        await tenancy.locked_self(current)
         if checkpoint and not payload.id:
             # The first reply may have been lost. Accept a retry only against the original, untouched revision, or
             # after another lost try of the same run.
@@ -247,6 +250,7 @@ async def delete_draft(draft_id: str, current: dict = Depends(get_current_user),
         match["updated_at"] = draft.get("updated_at") if save_runs.continues(draft.get("save_mark"), save) else revision or ""
     moved = await trash.move_to_trash(db, "submission_drafts", match,
                                       label=f"Draft {draft_id}", reason="Discarded by the dealer",
+                                      dealership_id=current.get("dealership_id"),  # a restore opens it only there (#1612)
                                       drop=("loaded_location",))  # it goes with the draft: the trash is kept for good
     if not moved:
         raise HTTPException(409, "This draft changed. Refresh Saved drafts.")

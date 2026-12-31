@@ -206,7 +206,8 @@ async def _scope_query(current: dict) -> dict:
         return {
             "$or": [
                 {"dealership_id": await visible_dealerships(current)},
-                {"dealer_id": current.get("id")},
+                # Rows from before dealerships only: a person's stock at another dealership stays there (#1612).
+                {"dealer_id": current.get("id"), "dealership_id": {"$in": [None, ""]}},
             ]
         }
     return {"dealer_id": current.get("id")}

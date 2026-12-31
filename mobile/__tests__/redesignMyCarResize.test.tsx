@@ -8,6 +8,8 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import React from "react";
 
+import { dialog } from "@/src/components/feedback/dialog";
+
 let mockDesk = true;
 let mockChanges: (() => void) | undefined;
 type Pending = { path: string; init?: { method?: string; body?: string }; resolve: (v: unknown) => void };
@@ -407,6 +409,26 @@ it("does not position a cover against a missing reference or a closed deal", asy
   expect(screen.queryByTestId("record-sale")).toBeNull();
   expect(screen.queryByTestId("no-deal")).toBeNull();
   expect(screen.getByTestId("change-outcome")).toBeEnabled();
+});
+
+it.each([true, false])("asks before Change outcome clears a sale, and not for a no deal (#1616, desktop: %s)", async (desk) => {
+  mockDesk = desk;
+  const confirm = jest.mocked(dialog.confirm);
+  confirm.mockClear();
+  confirm.mockResolvedValueOnce(false);
+  const result = await render(<VehicleRedesign view={view({ deal: { done: true, sold: true, sale_price_zar: 305000, buyer: { kind: "stock" } } })} />);
+  await fireEvent.press(screen.getByTestId("change-outcome"));
+  expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining("R 305 000") }));
+  expect(patches()).toHaveLength(0);
+  void fireEvent.press(screen.getByTestId("change-outcome"));
+  await waitFor(() => expect(patches()).toHaveLength(1));
+  await result.unmount();
+  mockPending = [];
+  confirm.mockClear();
+  await render(<VehicleRedesign view={view({ deal: { done: false } })} />);
+  void fireEvent.press(screen.getByTestId("change-outcome"));
+  await waitFor(() => expect(patches()).toHaveLength(1));
+  expect(confirm).not.toHaveBeenCalled();
 });
 
 it("shows service history, identifiers and the timeline open, and mileage for its age in place of the trade dial (#1101)", async () => {

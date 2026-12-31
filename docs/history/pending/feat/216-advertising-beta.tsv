@@ -1,0 +1,4 @@
+docs/architecture/advertising-architecture.md	| 2026-12-30 | {version} | Document the beta reservations, expiry rules, simulator, reports, form validation and artwork limits (#216, in review). |
+docs/architecture/frontend-architecture.md	| 2026-12-30 | {version} | Describe the eight placements, commercial tools, artwork checks, test reporting and removal of Home samples (#216, in review). |
+docs/architecture/api-architecture.md	| 2026-12-30 | {version} | Define the disabled advertising list, legacy replacement, admin review, rates, preview, reports and media (#216, in review). |
+docs/architecture/workflow-architecture.md	| 2026-12-30 | {version} | Describe legacy recovery, independent review and test reservations with dealer delivery off (#216, in review). |

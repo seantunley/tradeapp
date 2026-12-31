@@ -164,6 +164,20 @@ def test_staff_release_an_unconfirmed_order_and_put_a_kept_report_on_the_right_o
         left = (await api.get(listing, headers=strong)).json()
         assert [o["id"] for o in left["orders"]] == ["other-vin"] and left["reports"] == []
         assert await db.audit_events.count_documents({"event": "operations.ownership"}) == 3
+        # Dismissed by mistake (#1614): listed without its content or who dismissed it, and put back once. An attached
+        # report is never put back.
+        assert [set(r) for r in left["dismissed"]] == [{"id", "received_at", "resolved_at", "reason", "vin", "client_guid"}]
+        back = f"reports/{junk['id']}/put-back"
+        assert (await act(f"reports/{report['id']}/put-back")).status_code == 409
+        await db.users.update_one({"id": "adm"}, {"$set": {"security_operator": False}})
+        assert (await act(back)).status_code == 403
+        await db.users.update_one({"id": "adm"}, {"$set": {"security_operator": True}})
+        assert (await act(back, reason="    ")).status_code == 422
+        assert (await act(back)).status_code == 200 and (await act(back)).status_code == 409
+        again = (await api.get(listing, headers=strong)).json()
+        assert [r["id"] for r in again["reports"]] == [junk["id"]] and again["dismissed"] == []
+        assert await db.audit_events.count_documents({"event": "operations.ownership"}) == 4
+        assert (await act(f"reports/{junk['id']}/dismiss")).status_code == 200
         # Its own report after all: it still finds the car, charged once.
         late = await api.post("/api/kredo/cartrust/callback", headers={
             cartrust.CARTRUST_HMAC_HEADER: "s", cartrust.CARTRUST_TIMESTAMP_HEADER: "2002"}, json={

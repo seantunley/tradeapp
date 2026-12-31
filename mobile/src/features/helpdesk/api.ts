@@ -27,7 +27,7 @@ export type TicketEvent = {
 export type TicketDetail = Ticket & { events: TicketEvent[] };
 export type TicketPage = { tickets: Ticket[]; more: boolean; counts: Record<string, number>; latest: string | null };
 type Change = {
-  version: number; message?: string; screenshot?: Attachment; reopen?: true; priority?: Priority;
+  version: number; message?: string; screenshot?: Attachment; reopen?: true; priority?: Priority; category?: Category;
   status?: Status; internal?: boolean; assignee_id?: string | null;
 };
 

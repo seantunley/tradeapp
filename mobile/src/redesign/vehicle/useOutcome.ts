@@ -7,6 +7,7 @@ import { apiFetch } from "@/src/api";
 import { dialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
 import { authGeneration } from "@/src/context/authGeneration";
+import { rand } from "../format";
 import { phoneMotion } from "../phoneMotion";
 import { offerCompletion } from "./completeOffer";
 import { buyerOptions, EMPTY_DRAFT, outcomeBody, resolveDraft, type Cover, type Draft } from "./model";
@@ -19,7 +20,8 @@ export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, cover
   const [saleReason, setSaleReason] = useState("");
   const [review, setReview] = useState(false);
   const [saving, setSaving] = useState(false);
-  const options = useMemo(() => buyerOptions(covers), [covers]);
+  const undecided = !!sub?.deal?.updated_at && sub.deal.done == null;
+  const options = useMemo(() => buyerOptions(covers, undecided), [covers, undecided]);
   const resolved = resolveDraft(draft, options);
   const subId = sub?.id;
   // One save or decline at a time, however it is started (a double tap lands before `saving` re-renders): a ref,
@@ -129,7 +131,18 @@ export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, cover
       return Promise.resolve(false);
     },
     save: () => (resolved.canSave ? patch(outcomeBody(draft, options), () => setDraftState(EMPTY_DRAFT)) : Promise.resolve(false)),
-    reopen: () => patch({ done: null }, () => setDraftState(EMPTY_DRAFT)),
+    /** Change outcome. Clearing a sale loses its price and buyer, so it is asked first (#1616). */
+    reopen: async () => {
+      if (inFlight.current) return false;
+      const asked = authGeneration();
+      const price = sub?.deal?.sale_price_zar;
+      if (sub?.deal?.done === true && !(await dialog.confirm({
+        title: "Clear this sale?",
+        message: `The sale${price ? ` for ${rand(price)}` : ""} and its buyer are removed, and you record the outcome again.`,
+        confirmLabel: "Clear the sale", destructive: true,
+      }) && asked === authGeneration())) return false;
+      return patch({ done: null }, () => setDraftState(EMPTY_DRAFT));
+    },
     addOffer: (n: number) => patch({ dealer_offer_zar: n, offer_if_absent: true }),
     saveOffer: (n: number | null) => patch({ dealer_offer_zar: n }),
   };

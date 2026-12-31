@@ -57,7 +57,10 @@ async def add_service_and_reconditioning(ctx: PdfContext) -> None:
     fw = sub.get("factory_warranty_status")
     mp = sub.get("maintenance_plan_status")
     sp = sub.get("service_plan_status")
-    if fw or mp or sp or sub.get("factory_warranty") is not None:
+    # The old yes/no answer counts only for a car from before the status: beside an empty status it means nothing
+    # was answered, and False would print as expired (#1613).
+    legacy = None if "factory_warranty_status" in sub else sub.get("factory_warranty")
+    if fw or mp or sp or legacy is not None:
         def status(v: Optional[str], legacy_b: Optional[bool] = None) -> Paragraph:
             if v == "active" or (v != "expired" and legacy_b is True):
                 return _coloured("Active", OK)
@@ -67,7 +70,7 @@ async def add_service_and_reconditioning(ctx: PdfContext) -> None:
                 return _coloured("Expired / None", DANGER)
             return _coloured("Not answered", MUTED, bold=False)
         warranty = [
-            ["Factory warranty", status(fw, sub.get("factory_warranty"))],
+            ["Factory warranty", status(fw, legacy)],
             ["Maintenance plan", status(mp)],
             ["Service plan", status(sp)],
         ]

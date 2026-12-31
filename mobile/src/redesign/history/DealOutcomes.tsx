@@ -4,7 +4,7 @@
  *
  * Behaviour is the classic screen's (retired for dealers; admins keep theirs), read a page at a time (#1444):
  * `?bucket=` picks the first chip, pending cars are left out of the percentages, a row opens the car (where the
- * outcome can be changed). Every row shows the valuation's recorded value; there is no profit (#833).
+ * outcome can be changed). Every row shows My offer (#1609); there is no profit (#833).
  */
 import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
@@ -16,7 +16,6 @@ import { dayMonthYear, km, rand } from "../format";
 import { Page, PageControls, PageHead, PhoneListPage } from "../Page";
 import { useListWindow } from "../submissions/useListWindow";
 import { DTable, nextTableSort, sortDate, type Col, type TableSort } from "../Table";
-import { VALUATION_TIP } from "../keyTerms";
 import { NavIcon } from "../NavIcon";
 import { phone as p, PhoneCard } from "../Phone";
 import { PhoneFilters } from "../PhoneFilters";
@@ -33,7 +32,7 @@ import { VehicleListName } from "../VehicleListName";
 
 export type OutcomeRow = {
   id: string; reference?: string; license_number?: string | null; make_name?: string; model_name?: string; derivative_name?: string; year?: number; mileage?: number;
-  price?: number | null; priced_at?: string | null; front_photo?: string | null; thumbnail_pending?: boolean; updated_at?: string | null; sold?: boolean; auto_expired?: boolean;
+  dealer_offer_zar?: number | null; priced_at?: string | null; front_photo?: string | null; thumbnail_pending?: boolean; updated_at?: string | null; sold?: boolean; auto_expired?: boolean;
 };
 export type Bucket = "pending" | "deal_done" | "no_deal";
 type Report = {
@@ -51,8 +50,8 @@ export function outcomeSummary(r: Pick<Report, "counts" | "percentages">): strin
   return `${answered} answered · ${r.percentages.deal_done}% deal done · ${r.percentages.no_deal}% no deal`;
 }
 
-/** The figure a row shows: the valuation's recorded value, whatever the outcome. */
-export const outcomeFigure = (row: OutcomeRow) => (row.price != null ? rand(row.price) : "—");
+/** The figure a row shows: My offer, whatever the outcome. */
+export const outcomeFigure = (row: OutcomeRow) => rand(row.dealer_offer_zar);
 
 const EXPIRED_NOTE = "Auto-expired: closed with no outcome recorded. Open the car to record what happened.";
 
@@ -87,7 +86,7 @@ function DesktopVehicles({ list, bucket, sort, setSort, open, empty, filters }: 
       <CoverVehicle target="history" photo={listPicture(row)} car={row} plate={row.license_number} compact={compact} />
     ) },
     { key: "priced", label: "Recorded", width: 112, sortValue: row => sortDate(row.priced_at), render: row => dayMonthYear(row.priced_at) },
-    { key: "fig", label: "Recorded value", tip: VALUATION_TIP, width: 152, align: "right", sortValue: row => row.price,
+    { key: "fig", label: "My offer", width: 152, align: "right", sortValue: row => row.dealer_offer_zar,
       render: row => <Text style={coverList.amount}>{outcomeFigure(row)}</Text> },
     { key: "out", label: "Outcome", width: 116, sortValue: row => !!row.auto_expired, render: row => (
       <View style={s.outcomeStatus}>
@@ -114,7 +113,7 @@ function DesktopVehicles({ list, bucket, sort, setSort, open, empty, filters }: 
           <VehicleBlock photo={listPicture(row)} vehicle={row} fallback={row.reference ?? undefined} description={row.reference ?? ""} plate={row.license_number} action="Open valuation"
             titleBadge={<OutcomeTag row={row} bucket={bucket} />} onPress={() => open(row)} testID={`outcomes-block-${row.id}`}>
             <VehicleBlockStats items={[
-              { label: "Recorded value", value: outcomeFigure(row) },
+              { label: "My offer", value: outcomeFigure(row) },
               { label: "Mileage", value: km(row.mileage) },
               { label: "Recorded", value: dayMonthYear(row.priced_at) },
             ]} />
@@ -250,7 +249,7 @@ function Screen() {
             <View style={[p.row, { borderTopColor: HOME.divider, borderTopWidth: 1, paddingTop: 9, flexWrap: "wrap", justifyContent: "space-between" }]}>
               <OutcomeTag row={x} bucket={bucket} />
               <View style={{ alignItems: "flex-end" }}>
-                <Text style={p.meta}>Recorded value</Text>
+                <Text style={p.meta}>My offer</Text>
                 <Text style={p.sub}>{outcomeFigure(x)}</Text>
               </View>
             </View>

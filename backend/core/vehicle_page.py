@@ -12,7 +12,7 @@ from core.config import ARCHIVE_AFTER_DAYS, COVER_FEED_DAYS, MAX_FEED_DAYS
 from core.cover_browse import _code, _label, _named_stock, _natural, _number, _plate
 from core.cover_view import PROVINCES
 from core.dealer_worklist import Outcome, WORKLIST_SIZE
-from core.deals import listed_now
+from core.deals import counted_sql, listed_now
 from core.regional import instant_sql
 
 
@@ -71,19 +71,22 @@ _ANCHOR = instant_sql("coalesce(nullif(created_at,''),nullif(submitted_at,''),CA
 _KEPT = f"""(coalesce(status,'pending') NOT IN ('priced','declined') OR anchor IS NULL
                           OR anchor + interval '{ARCHIVE_AFTER_DAYS} days' >= now() OR feed_end >= now())"""
 
+# My offer as the car's page reads it: the deal's, else an older car's own field (#1609).
+_OFFER = "coalesce(" + ", ".join(f"CASE WHEN jsonb_typeof({at})='number' THEN ({at})::numeric END"
+                                 for at in ("deal->'dealer_offer_zar'", "dealer_offer_zar")) + ")"
 
-def _scope(w, query):
-    """Exact my_submissions_scope, or Deal outcomes' (the member's own cars of any dealership). No generic superset
-    prefilter for private counts."""
+
+def scope_sql(w, query):
+    """Exact my_submissions_scope. No generic superset prefilter for private counts."""
     if "dealer_id" in query:
         return f"doc @> jsonb_build_object('dealer_id', {w.arg(query['dealer_id'])}::text)"
     branch, legacy = query["$or"]
     scope = branch["dealership_id"]
     ids = scope["$in"] if isinstance(scope, dict) else [scope]
-    unplaced = "coalesce(doc->>'dealership_id','') = '' AND " if "dealership_id" in legacy else ""
     return f"""((jsonb_typeof(doc->'dealership_id') = 'string'
                   AND (doc->>'dealership_id') COLLATE "C" = ANY({w.arg(ids)}::text[]))
-                OR ({unplaced}doc @> jsonb_build_object('dealer_id', {w.arg(legacy['dealer_id'])}::text)))"""
+                OR (coalesce(doc->>'dealership_id','') = ''
+                    AND doc @> jsonb_build_object('dealer_id', {w.arg(legacy['dealer_id'])}::text)))"""
 
 
 def _named(cars, where):
@@ -144,7 +147,7 @@ async def vehicle_ids(db, query: dict, request: VehiclePage, value_fields: dict)
     await docstore.prepare(db, ["submissions", "cover_offers"])
     cars = db.submissions
     w = cars._where()
-    where = _scope(w, query)
+    where = scope_sql(w, query)
     if not r.history:
         # Use the same indexed archive prefilter as /submissions/my. Unknown dates still get the exact check below.
         live = listed_now()
@@ -193,7 +196,7 @@ async def vehicle_ids(db, query: dict, request: VehiclePage, value_fields: dict)
     order = {
         "submitted": "made", "closed": "ended", "car": "place" if r.current else title, "ref": "nullif(lower(trim(reference)),'')", "plate": plate,
         "km": "CASE WHEN jsonb_typeof(mileage)='number' THEN mileage::numeric END",
-        "val": "CASE WHEN status='priced' AND jsonb_typeof(price)='number' THEN price::numeric END",
+        "val": _OFFER,
         "status": "CASE result WHEN 'done' THEN 1 WHEN 'progress' THEN 2 ELSE 3 END",
         "top": top, "covers": f"coalesce({count},0)", "source": "source",
         "activity": "changed",
@@ -222,7 +225,7 @@ async def vehicle_ids(db, query: dict, request: VehiclePage, value_fields: dict)
              id text, status text, retracted jsonb, deal jsonb, created_at text, submitted_at text, declined_at text,
              priced_at text, cover_relisted_at text, feed_days jsonb, resubmit_in_progress jsonb, year_registered text,
              year text, make_name text, model_name text, derivative_name text, reference text, vin text, license_number text,
-             mileage jsonb, price jsonb)
+             mileage jsonb, dealer_offer_zar jsonb)
         WHERE ({where}) AND f.retracted IS DISTINCT FROM 'true'::jsonb AND f.id <> ''
       ), matches AS MATERIALIZED (
         SELECT id, result, made, result='progress' AND status='declined' AS attention, {order} AS rank_key
@@ -250,7 +253,7 @@ async def outcome_ids(db, scope: dict, since: str, r: OutcomePage):
     await docstore.prepare(db, ["submissions"])
     cars = db.submissions
     w = cars._where()
-    where = _scope(w, scope)
+    where = scope_sql(w, scope)
     joins = await _names(cars, w, _named(cars, where), "year") if r.q or r.sort == "car" else ""
     start, bucket, plate = w.arg(since), w.arg(r.bucket), _compact("license_number")
     archived = w.arg((datetime.now(timezone.utc) - timedelta(days=ARCHIVE_AFTER_DAYS)).isoformat())
@@ -262,7 +265,7 @@ async def outcome_ids(db, scope: dict, since: str, r: OutcomePage):
     order = {
         None: "NULL::int", "car": "place", "km": "CASE WHEN jsonb_typeof(mileage)='number' THEN mileage::numeric END",
         "ref": f"({_natural('btrim(reference)')}) COLLATE \"C\"", "plate": f"({_natural(plate)}) COLLATE \"C\"",
-        "priced": instant_sql("priced_at"), "fig": "CASE WHEN jsonb_typeof(price)='number' THEN price::numeric END",
+        "priced": instant_sql("priced_at"), "fig": _OFFER,
         "out": "expired",
     }[r.sort]
     sql = f"""
@@ -271,9 +274,9 @@ async def outcome_ids(db, scope: dict, since: str, r: OutcomePage):
                CASE deal->'done' WHEN 'true'::jsonb THEN 'deal_done' WHEN 'false'::jsonb THEN 'no_deal' ELSE 'pending' END AS bucket
         FROM {cars._light_tbl} CROSS JOIN LATERAL jsonb_to_record(doc) AS f(
              id text, status text, retracted jsonb, deal jsonb, created_at text, submitted_at text, priced_at text,
-             reference text, license_number text, mileage jsonb, price jsonb, year text, make_name text, model_name text,
+             reference text, license_number text, mileage jsonb, dealer_offer_zar jsonb, year text, make_name text, model_name text,
              derivative_name text)
-        WHERE ({where}) AND f.retracted IS DISTINCT FROM 'true'::jsonb
+        WHERE ({where}) AND f.retracted IS DISTINCT FROM 'true'::jsonb AND {counted_sql()}
           AND ((status IS DISTINCT FROM 'pending' AND priced_at COLLATE "C" >= {start})
                OR (deal->'done' IN ('true'::jsonb, 'false'::jsonb)
                    AND (submitted_at COLLATE "C" >= {start} OR created_at COLLATE "C" >= {start})))
@@ -388,7 +391,7 @@ async def receiving_times(db, scope: dict, cap: int):
     await docstore.prepare(db, ["submissions", "cover_offers"])
     cars = db.submissions
     w = cars._where()
-    where = _scope(w, scope)
+    where = scope_sql(w, scope)
     if clause := w.filter(listed_now()):
         where = f"({where}) AND ({clause})"
 

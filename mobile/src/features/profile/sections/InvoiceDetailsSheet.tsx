@@ -3,6 +3,7 @@ import { View, Text, ScrollView, TextInput } from "react-native";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { Ionicons } from "@expo/vector-icons";
 import type { ProfileVM } from "@/src/features/profile/useProfile";
+import { isManager, MANAGER_NOTE } from "@/src/redesign/profile/model";
 
 /** Invoice details form as a bottom sheet (phone). */
 export function InvoiceDetailsSheet({ view }: { view: ProfileVM }) {
@@ -15,6 +16,8 @@ export function InvoiceDetailsSheet({ view }: { view: ProfileVM }) {
     invoiceSaving,
     saveInvoiceDetails,
   } = view;
+  const manages = isManager(view.user); // the server's rule: the bank details, address, email and notes are a manager's
+  const locked = manages ? null : { opacity: 0.55 };
   return (
     <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
@@ -35,10 +38,12 @@ export function InvoiceDetailsSheet({ view }: { view: ProfileVM }) {
                 These details appear on the un-branded PDF you can send to
                 suppliers and customers. Leave any field blank to hide it.
               </Text>
+              {manages ? null : <Text style={styles.modalHelper}>{MANAGER_NOTE}</Text>}
 
               <Text style={styles.modalGroupTitle}>Business address</Text>
               <TextInput
-                style={[styles.modalInput, { minHeight: 68 }]}
+                style={[styles.modalInput, { minHeight: 68 }, locked]}
+                editable={manages}
                 value={invoiceForm.address || ""}
                 onChangeText={(v) => setInvoiceForm({ ...invoiceForm, address: v })}
                 placeholder="Street address, suburb, city, postcode"
@@ -55,7 +60,8 @@ export function InvoiceDetailsSheet({ view }: { view: ProfileVM }) {
                 placeholderTextColor={colors.textSecondary}
               />
               <TextInput
-                style={styles.modalInput}
+                style={[styles.modalInput, locked]}
+                editable={manages}
                 value={invoiceForm.contact_email || ""}
                 onChangeText={(v) => setInvoiceForm({ ...invoiceForm, contact_email: v })}
                 placeholder="Email"
@@ -82,21 +88,24 @@ export function InvoiceDetailsSheet({ view }: { view: ProfileVM }) {
 
               <Text style={styles.modalGroupTitle}>Banking</Text>
               <TextInput
-                style={styles.modalInput}
+                style={[styles.modalInput, locked]}
+                editable={manages}
                 value={invoiceForm.bank_name || ""}
                 onChangeText={(v) => setInvoiceForm({ ...invoiceForm, bank_name: v })}
                 placeholder="Bank name"
                 placeholderTextColor={colors.textSecondary}
               />
               <TextInput
-                style={styles.modalInput}
+                style={[styles.modalInput, locked]}
+                editable={manages}
                 value={invoiceForm.bank_account_holder || ""}
                 onChangeText={(v) => setInvoiceForm({ ...invoiceForm, bank_account_holder: v })}
                 placeholder="Account holder"
                 placeholderTextColor={colors.textSecondary}
               />
               <TextInput
-                style={styles.modalInput}
+                style={[styles.modalInput, locked]}
+                editable={manages}
                 value={invoiceForm.bank_account_no || ""}
                 onChangeText={(v) => setInvoiceForm({ ...invoiceForm, bank_account_no: v })}
                 placeholder="Account number"
@@ -104,7 +113,8 @@ export function InvoiceDetailsSheet({ view }: { view: ProfileVM }) {
                 placeholderTextColor={colors.textSecondary}
               />
               <TextInput
-                style={styles.modalInput}
+                style={[styles.modalInput, locked]}
+                editable={manages}
                 value={invoiceForm.bank_branch_code || ""}
                 onChangeText={(v) => setInvoiceForm({ ...invoiceForm, bank_branch_code: v })}
                 placeholder="Branch / universal code"
@@ -112,14 +122,16 @@ export function InvoiceDetailsSheet({ view }: { view: ProfileVM }) {
                 placeholderTextColor={colors.textSecondary}
               />
               <TextInput
-                style={styles.modalInput}
+                style={[styles.modalInput, locked]}
+                editable={manages}
                 value={invoiceForm.bank_account_type || ""}
                 onChangeText={(v) => setInvoiceForm({ ...invoiceForm, bank_account_type: v })}
                 placeholder="Account type (e.g. Business Cheque)"
                 placeholderTextColor={colors.textSecondary}
               />
               <TextInput
-                style={styles.modalInput}
+                style={[styles.modalInput, locked]}
+                editable={manages}
                 value={invoiceForm.bank_swift || ""}
                 onChangeText={(v) => setInvoiceForm({ ...invoiceForm, bank_swift: v })}
                 placeholder="SWIFT / BIC (for international)"
@@ -129,7 +141,8 @@ export function InvoiceDetailsSheet({ view }: { view: ProfileVM }) {
 
               <Text style={styles.modalGroupTitle}>Notes</Text>
               <TextInput
-                style={[styles.modalInput, { minHeight: 90 }]}
+                style={[styles.modalInput, { minHeight: 90 }, locked]}
+                editable={manages}
                 value={invoiceForm.invoice_notes || ""}
                 onChangeText={(v) => setInvoiceForm({ ...invoiceForm, invoice_notes: v })}
                 placeholder="e.g. Payment terms: 30 days. Quote invoice number as reference."

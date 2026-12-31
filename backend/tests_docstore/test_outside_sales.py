@@ -432,6 +432,38 @@ def test_problem_response_never_changes_the_sale(monkeypatch, reason):
     run(monkeypatch, scenario)
 
 
+def test_a_linked_buyer_is_removed_only_when_nothing_waits_or_was_answered(monkeypatch):
+    async def scenario(api, tokens, db):
+        seller, person, _ = await setup(api, tokens, db, monkeypatch)
+        read = lambda: api.get(STATUS, headers=seller)
+
+        async def act(action, who=seller):
+            r = (await read()).json()
+            return await api.post(STATUS, headers=who, json={"action": action, "request_id": r["request_id"], "revision": r["revision"]})
+        waiting = await act("remove")
+        assert waiting.status_code == 409 and "Withdraw" in waiting.json()["detail"]
+        for answer in ("matched", "review"):
+            await db.outside_sales.update_one({"_id": "sub-b"}, {"$set": {"state": answer}})
+            replied = await act("remove")
+            assert replied.status_code == 409 and "Change outcome" in replied.json()["detail"]
+        await db.outside_sales.update_one({"_id": "sub-b"}, {"$set": {"state": "pending"}})
+        assert (await act("withdraw")).status_code == 200
+        stale = (await read()).json()
+        assert (await act("remove", auth(tokens["a"]))).status_code == 409  # another dealership
+        assert (await act("remove")).status_code == 200
+        body = {"action": "remove", "request_id": stale["request_id"], "revision": stale["revision"]}
+        assert (await api.post(STATUS, headers=seller, json=body)).status_code == 409
+        now = (await read()).json()
+        assert now["buyer"] is None and now["state"] == "unrequested" and now["sale_reason"] == "Better price"
+        row = await db.outside_sales.find_one({"_id": "sub-b"})
+        assert row["buyer_enc"] is None and row["history"][-1]["contact_id"] == person["id"] and row["amount"] == 485000
+        sold = (await api.get("/api/outside-sales", headers=seller)).json()["items"]
+        assert sold[0]["buyer"] is None and sold[0]["amount"] == 485000
+        assert (await api.get("/api/outside-sales?contact_id=" + person["id"], headers=seller)).json()["items"] == []
+        assert (await db.submissions.find_one({"id": "sub-b"}))["deal"]["sale_price_zar"] == 485000
+    run(monkeypatch, scenario)
+
+
 def test_manual_withdraw_reopen_and_private_font(monkeypatch):
     async def scenario(api, tokens, db):
         seller, person, messages = await setup(api, tokens, db, monkeypatch)

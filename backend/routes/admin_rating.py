@@ -30,7 +30,7 @@ from fastapi import APIRouter, Depends
 
 from core.auth import require_admin
 from core.db import db
-from core.deals import feed_until
+from core.deals import COUNTED, feed_until
 
 router = APIRouter()
 
@@ -82,7 +82,7 @@ async def shadow_scores(now: datetime | None = None) -> dict:
          "details.price_now": 1},
         sort=[("at", 1), ("id", 1)], limit=MAX_ROWS + 1).to_list(None)  # same-time events in a fixed order
     cars = await db.submissions.find(
-        {"created_at": {"$gte": since, "$lte": until}},
+        {"created_at": {"$gte": since, "$lte": until}, **COUNTED},
         {"_id": 0, "id": 1, "dealership_id": 1, "retracted": 1, "deal.done": 1, "deal.auto_expired": 1, "created_at": 1, "cover_relisted_at": 1,
          "feed_days": 1}, limit=MAX_ROWS + 1).to_list(None)
     truncated = len(moves) > MAX_ROWS or len(cars) > MAX_ROWS

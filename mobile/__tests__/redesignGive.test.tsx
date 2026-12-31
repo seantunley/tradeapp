@@ -111,11 +111,11 @@ describe("Give cover browse", () => {
 });
 
 describe("saved search alerts (#235)", () => {
-  it("treats no channel chosen as no alerts, never as Push", () => {
+  it("treats no channel chosen as no messages, never as Push", () => {
     expect(alertsLabel(true, ["Push", "Email"])).toBe("Alerts: Push, Email");
-    expect(alertsLabel(true, [])).toBe("Alerts off");
+    expect(alertsLabel(true, [])).toBe("No messages, only shown in Alerts"); // the alert centre still lists its matches (#1613)
     expect(alertsLabel(false, ["Push"])).toBe("Alerts off");
     expect(savedMessage(["Push"])).toBe("Search saved. We'll ping you by Push when a matching car arrives.");
-    expect(savedMessage([])).toBe("Search saved without alerts.");
+    expect(savedMessage([])).toBe("Search saved. New matches show in Alerts, with no messages.");
   });
 });

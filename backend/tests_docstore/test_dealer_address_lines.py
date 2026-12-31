@@ -54,6 +54,42 @@ def test_one_line_address_update_replaces_the_lines(monkeypatch):
     assert unrelated == 200 and kept["address"] == long_address and len(long_address) > 120
 
 
+def test_a_managers_own_address_change_drops_the_stale_lines(monkeypatch):
+    """#1612: the dealer's own form has a one-line address. Changing it left the old lines for the admin form to show
+    and send back; the form sends every field, so an unchanged address keeps them."""
+    async def scenario(api, tokens, db):
+        import server
+        url = "/api/my-dealership"
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_manager": True}})
+        manager = auth(server.sign_token("ua", "a@example.com", "dealer", amr=("pwd", "otp")))
+        await api.patch("/api/admin/dealerships/DA", headers=auth(tokens["admin"]), json={"address_lines": LINES})
+        before = await db.dealerships.find_one({"id": "DA"}, {"_id": 0})
+        same = await api.patch(url, headers=manager, json={"address": before["address"], "contact_phone": "012"})
+        kept = await db.dealerships.find_one({"id": "DA"}, {"_id": 0})
+        moved = await api.patch(url, headers=manager, json={"address": "9 New Street, Sandton"})
+        return before, same.status_code, kept, moved.status_code, await db.dealerships.find_one({"id": "DA"}, {"_id": 0})
+
+    before, same, kept, moved, after = run(monkeypatch, scenario)
+    assert same == 200 and kept["address_lines"] == before["address_lines"] and kept["contact_phone"] == "012"
+    assert moved == 200 and after["address"] == "9 New Street, Sandton" and "address_lines" not in after
+
+
+def test_the_province_can_be_cleared(monkeypatch):
+    """#1612: choosing the picked province again sends "", which refused the whole form."""
+    async def scenario(api, tokens, db):
+        adm, url = auth(tokens["admin"]), "/api/admin/dealerships/DA"
+        assert (await api.patch(url, headers=adm, json={"province": "Gauteng"})).status_code == 200
+        untouched = (await api.patch(url, headers=adm, json={"province": None, "vat_no": "1"})).json()["dealership"]["province"]
+        cleared = await api.patch(url, headers=adm, json={"province": "", "name": "A Motors"})
+        made = await api.post("/api/admin/dealerships", headers=adm, json={"name": "No Province Motors", "province": ""})
+        wrong = await api.patch(url, headers=adm, json={"province": "Atlantis"})
+        return untouched, cleared, await db.dealerships.find_one({"id": "DA"}, {"_id": 0}), made, wrong.status_code
+
+    untouched, cleared, saved, made, wrong = run(monkeypatch, scenario)
+    assert untouched == "Gauteng" and cleared.status_code == 200 and saved["province"] is None
+    assert made.status_code == 200 and "province" not in made.json()["dealership"] and wrong == 422
+
+
 def test_an_emptied_box_clears_the_vat_number_registration_and_accounts_contact(monkeypatch):
     """#1499: an emptied box ("") clears what was saved, so invoices stop using it. A null still changes nothing: an
     older form sends null for every box its read left blank."""

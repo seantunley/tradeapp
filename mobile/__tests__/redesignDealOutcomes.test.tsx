@@ -37,7 +37,7 @@ const { outcomeFigure, outcomeSummary } = require("@/src/redesign/history/DealOu
 const Route = require("@/app/(app)/deal-outcomes").default;
 const native = require("@react-native/jest-preset/jest/MockNativeMethods").default as { measureInWindow: jest.Mock };
 
-const car = (id: string, extra: object = {}) => ({ id, reference: `TA-${id}`, year: 2021, make_name: "Toyota", model_name: "Hilux", mileage: 86000, price: 338000, ...extra });
+const car = (id: string, extra: object = {}) => ({ id, reference: `TA-${id}`, year: 2021, make_name: "Toyota", model_name: "Hilux", mileage: 86000, price: 300000, dealer_offer_zar: 338000, ...extra });
 const REPORT = {
   period_days: 90,
   counts: { pending: 1, deal_done: 2, no_deal: 1 },
@@ -86,11 +86,11 @@ describe("deal outcomes wording", () => {
   it("counts the answered cars and splits them, pending left out", () => {
     expect(outcomeSummary(REPORT)).toBe("3 answered · 66.7% deal done · 33.3% no deal");
   });
-  it("shows the recorded value whatever the outcome, never a profit (#833)", () => {
+  it("shows My offer whatever the outcome (#1609), never a profit (#833)", () => {
     expect(outcomeFigure(ROWS.deal_done[0])).toBe("R 338 000");
     expect(outcomeFigure(ROWS.no_deal[0])).toBe("R 338 000");
     expect(outcomeFigure({ id: "x" })).toBe("—");
-    expect(outcomeFigure({ id: "y", price: 338000, profit_zar: 12000 } as any)).toBe("R 338 000"); // an old server's profit is ignored
+    expect(outcomeFigure({ id: "y", price: 300000, dealer_offer_zar: null, profit_zar: 12000 } as any)).toBe("—"); // not the value at submission, nor a profit
   });
 });
 
@@ -129,7 +129,7 @@ describe("Deal outcomes", () => {
     expect(screen.getByTestId("outcomes-summary").props.accessibilityLabel).toBe("3 answered · 66.7% deal done · 33.3% no deal");
     expect(screen.getByText("66.7%")).toBeTruthy();
     expect(screen.getByText("33.3%")).toBeTruthy();
-    expect(screen.getByText("Recorded value")).toBeTruthy(); // an earlier offer is not TransUnion's (#1538 review)
+    expect(screen.getByText("My offer")).toBeTruthy();
     expect(screen.queryByText(/TransUnion/)).toBeNull();
     expect(screen.getByTestId("bucket-pill-pending").props.accessibilityState.selected).toBe(true);
     expect(screen.getByText("Auto-expired")).toBeTruthy();
@@ -154,12 +154,12 @@ describe("Deal outcomes", () => {
     expect(screen.getByTestId("outcome-row-TA-n1")).toBeTruthy();
   });
 
-  it("desktop: a table with a Recorded value column and no Profit column on Deal done", async () => {
+  it("desktop: a table with a My offer column and no Profit column on Deal done", async () => {
     mockDesk = true;
     mockParams = { bucket: "deal_done" };
     await open();
     expect(screen.getByTestId("outcomes-table")).toBeTruthy();
-    expect(screen.getByText("Recorded value")).toBeTruthy();
+    expect(screen.getByText("My offer")).toBeTruthy();
     expect(screen.queryByText(/TransUnion/)).toBeNull();
     expect(screen.queryByText("Profit")).toBeNull();
     await fireEvent.press(screen.getByTestId("outcomes-table-row-d2"));

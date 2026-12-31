@@ -146,6 +146,11 @@ async def restore(db, trash_id: str) -> Optional[dict]:
             ids = [d["_id"] for d in part["documents"]]
             if await db[part["collection"]].find_one({"_id": {"$in": ids}}, {"_id": 1}):
                 raise RestoreConflict(f"A {part['collection']} record from this entry already exists again.")
+            if part["collection"] == "submission_drafts" and entry.get("dealership_id"):
+                # A draft belongs to a person, who may work elsewhere by now (#1612): it opens only at the dealership it
+                # was put in the trash from, as one with recordings does (inspection_recordings.draft_scope).
+                for d in part["documents"]:
+                    d["recording_dealership_id"] = d.get("recording_dealership_id") or entry["dealership_id"]
             if part["collection"] == "advertising_slots":  # one advert a slot; no unique index holds that (#1499)
                 for n in sorted({d.get("slot_number") for d in part["documents"]}):
                     await docstore.lock(f"ad-slot:{n}")  # as a save of the slot takes it (routes/ads.py)

@@ -41,7 +41,7 @@ export function describeError(cause: unknown, fallback?: string): { detail?: str
     401: "Your session has ended. Sign in again to continue.",
     // On hold for an unpaid invoice (#887): the detail is the server's own message.
     402: "A manager at your dealership can see the outstanding invoice in Profile.",
-    403: "Your account doesn't have permission to do this. Ask an administrator if you need it.",
+    403: "Your account doesn't have permission to do this. Contact TradeApp support if you need it.",
     404: "It may have been deleted or moved. Refresh the page and try again.",
     409: "Someone else changed this in the meantime. Refresh to see the latest, then try again.",
     413: "The file is too large. Choose a smaller one.",

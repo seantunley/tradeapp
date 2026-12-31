@@ -49,7 +49,6 @@ EVENTS: dict[str, tuple[str, str]] = {
     "submission.created": ("Submissions", "A dealer submitted a car"),
     "submission.resubmitted": ("Submissions", "A dealer withdrew a car, edited it and submitted it again"),
     "submission.vin_mismatch": ("Submissions", "A car was submitted although its VIN points to another make, model or year"),
-    "submission.declined": ("Submissions", "TradeApp declined to price a car"),
     "submission.deleted": ("Submissions", "An admin moved a submission to the trash"),
     "submission.deal_recorded": ("Submissions", "The owner recorded the car's outcome"),
     "submission.condition_updated": ("Submissions", "The submitting dealership updated condition or reconditioning"),
@@ -65,6 +64,7 @@ EVENTS: dict[str, tuple[str, str]] = {
     "user.archived": ("Users and dealers", "A user was archived"),
     "user.restored": ("Users and dealers", "An archived user was restored"),
     "user.deleted": ("Users and dealers", "A user was moved to the trash"),
+    "user.moved": ("Users and dealers", "An admin moved a user to another dealership"),
     "user.permissions_changed": ("Users and dealers", "A user's permissions or pricing-agent status changed"),
     "dealership.created": ("Users and dealers", "A dealership was created"),
     "dealership.changed": ("Users and dealers", "A dealership's details changed"),
@@ -72,6 +72,7 @@ EVENTS: dict[str, tuple[str, str]] = {
     "account.deleted": ("Users and dealers", "A user deleted their own account"),
     "application.accepted": ("Users and dealers", "An admin accepted a dealer application and created its accounts"),
     "application.declined": ("Users and dealers", "An admin declined a dealer application"),
+    "application.reopened": ("Users and dealers", "An admin reopened a declined dealer application"),
     "application.info_requested": ("Users and dealers", "An admin asked a dealer applicant for more information"),
     "application.info_received": ("Users and dealers", "A dealer applicant replied with the information asked for"),
     "partner.client_created": ("Partner API", "A partner API client was created"),
@@ -117,6 +118,7 @@ VIEW_FILTERS = {"entity_id": _ID, "actor_id": _ID, "dealership_id": _ID, "reques
 RETIRED: dict[str, tuple[str, str]] = {
     "submission.priced": ("Submissions", "TradeApp priced a car (retired: TradeApp no longer prices cars, #331)"),
     "submission.repriced": ("Submissions", "TradeApp changed a car's price (retired, #331)"),
+    "submission.declined": ("Submissions", "TradeApp declined to price a car (retired: TradeApp no longer prices cars, #1614)"),
     "cover.expired": ("Covers", "A cover closed after 14 days (retired: covers no longer expire, #454)"),
 }
 
@@ -126,14 +128,14 @@ RETIRED: dict[str, tuple[str, str]] = {
 SAME_TRANSACTION = frozenset({
     "partner.client_created", "partner.key_rotated", "partner.client_revoked", "partner.client_changed",
     "user.created", "user.changed", "admin.dealer_password_reset", "user.activated", "user.deactivated", "user.archived",
-    "user.restored", "user.deleted", "user.permissions_changed", "dealership.created", "dealership.changed",
+    "user.restored", "user.deleted", "user.moved", "user.permissions_changed", "dealership.created", "dealership.changed",
     "account.deleted", "auth.password_reset", "auth.password_setup", "submission.condition_updated", "cover.cancelled",
     "rewards.granted", "rewards.redeemed", "rewards.fulfilled", "rewards.rejected",
-    "application.accepted", "application.declined", "application.info_requested", "application.info_received",
+    "application.accepted", "application.declined", "application.reopened", "application.info_requested", "application.info_received",
     "dealership.document_removed",
     # #326
     "cover.placed", "cover.raised", "cover.reduced", "cover.renewed", "cover.accepted", "cover.declined",
-    "submission.created", "submission.resubmitted", "submission.vin_mismatch", "submission.declined",
+    "submission.created", "submission.resubmitted", "submission.vin_mismatch",
     "submission.deleted", "submission.deal_recorded", "stock.transferred", "stock.returned", "stock.sold",
     "report.ordered", "auth.password_reset_requested",
 })

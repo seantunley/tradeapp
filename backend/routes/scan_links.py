@@ -2,9 +2,9 @@
 
 The desktop asks for a link; the dealer opens it on their phone (signed in as themselves), scans the licence disc,
 and the phone posts the decoded disc to the link; the desktop polls the link's status (never the disc) and, once it
-is scanned, takes the disc into the Submit form: one atomic step that hands the disc to exactly one request. Until BULKSMS_TOKEN_ID and BULKSMS_TOKEN_SECRET are set (the owner's BulkSMS
-account), or when APP_BASE_URL is not an absolute http(s) address, no SMS is sent and the link is returned for the
-screen to show instead.
+is scanned, takes the disc into the Submit form: one atomic step that hands the disc to exactly one request. Until SMS is set up and
+switched on in Cockpit > Notifications, or when APP_BASE_URL is not an absolute http(s) address, no SMS is sent and
+the link is returned for the screen to show instead.
 
 Rules (#238):
 - A link belongs to the dealer who asked for it AND the dealership they were acting for: a group manager's link is
@@ -44,7 +44,6 @@ LINK_MINUTES = 30
 COOLDOWN_SECONDS = 60
 USER_QUOTA = 5
 DEALERSHIP_QUOTA = 20
-SMS_TIMEOUT_SECONDS = 8
 PURGE_EVERY_SECONDS = 300
 GONE = "This scan link has expired or was already used. Send a new one from Get cover."
 EXPIRED = "This scan link has expired. Send a new one from Get cover."
@@ -77,26 +76,11 @@ def base_url() -> str:
     return base if re.fullmatch(r"https?://[^/\s?#]+(/[^\s?#]*)?", base) else ""
 
 
-async def _sms(phone: str, text: str) -> bool:
-    """True when BulkSMS accepted it. Never raises: a timeout or network error leaves the link on screen instead."""
-    tid, secret = os.environ.get("BULKSMS_TOKEN_ID"), os.environ.get("BULKSMS_TOKEN_SECRET")
-    if not (tid and secret):
-        logger.info("Scan link SMS skipped: BULKSMS_TOKEN_ID / BULKSMS_TOKEN_SECRET not set")
-        return False
-    digits = re.sub(r"\D", "", phone or "")
-    if digits.startswith("0"):
-        digits = "27" + digits[1:]
-    import httpx
-    try:
-        async with httpx.AsyncClient(timeout=SMS_TIMEOUT_SECONDS) as client:
-            r = await client.post("https://api.bulksms.com/v1/messages", auth=(tid, secret), json={"to": "+" + digits, "body": text})
-    except Exception as e:  # timeout, DNS, refused: the link was made, the screen shows it
-        logger.warning("Scan link SMS failed: %s", type(e).__name__)
-        return False
-    if r.status_code >= 300:
-        logger.warning("Scan link SMS failed: HTTP %s", r.status_code)
-        return False
-    return True
+async def _sms(phone: str, text: str, link_id: str) -> bool:
+    """True when the SMS provider set up in Cockpit > Notifications accepted it (#1610). Not sent while sending is
+    paused or SMS is switched off. Never raises: a timeout or refusal leaves the link on screen instead."""
+    from core import outside_sales
+    return await outside_sales.send("sms", phone, text, ref=link_id) == "accepted"
 
 
 async def _ttl() -> None:
@@ -165,7 +149,7 @@ async def create_link(current: dict = Depends(get_current_user)):
     base = base_url()
     url = f"{base}/scan?link={link['id']}"
     phone = (current.get("dealer_info") or {}).get("phone", "")
-    sent = bool(phone and base) and await _sms(phone, f"TradeApp: scan the licence disc here: {url}")
+    sent = bool(phone and base) and await _sms(phone, f"TradeApp: scan the licence disc here: {url}", link["id"])
     return {"id": link["id"], "url": url, "sent": sent, "to": masked(phone), "expires_at": link["expires_at"]}
 
 

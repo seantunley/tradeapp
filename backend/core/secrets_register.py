@@ -26,6 +26,7 @@ PLACES = {
     "railway": "Railway variable",
     "billing_job": "Private billing backup job on Railway",
     "kit_job": "Private configuration recovery writer on Railway",
+    "ava_demo": "Standalone Ava preview function on Railway",
     "cockpit": "Installed in the cockpit (sealed in the database)",
     "cloudflare": "Cloudflare Worker secret",
     "github": "GitHub Actions secret",
@@ -263,6 +264,12 @@ ENTRIES: tuple = (
            "The site key in the web build (EXPO_PUBLIC_TURNSTILE_SITE_KEY) is public and only changes with a new "
            "widget.",
            variables=("TURNSTILE_SECRET",), also=("TURNSTILE_HOSTNAMES",), provider="Cloudflare"),
+    _entry("ava-demo-check", "edge", "Ava preview bot check",
+           "Only the separate development voice preview uses this challenge. The dealer app has its own widget.",
+           ("ava_demo", "account"),
+           "Rotate the preview widget secret, update AVA_DEMO_TURNSTILE on the standalone function and redeploy it. "
+           "Retire the widget with the preview. Do not change the sign-in widget.",
+           provider="Cloudflare"),
 
     # ---- Email, SMS and push ---------------------------------------------------------------------------------------
     _entry("postmark", "messages", "Postmark server token",
@@ -285,8 +292,7 @@ ENTRIES: tuple = (
            "Sends SMS: notifications, and the scan link from Get cover.",
            ("cockpit", "railway"),
            "Create a new API token in BulkSMS, install its id and secret in Cockpit > Notifications, check the "
-           "connection, then delete the old token. The scan-link SMS still reads the Railway variables, so replace "
-           "those too.",
+           "connection, then delete the old token.",
            variables=("BULKSMS_TOKEN_ID", "BULKSMS_TOKEN_SECRET"), sealed=("notifications:bulksms",),
            provider="BulkSMS"),
     _entry("outside-confirmation", "messages", "Outside purchase confirmation key",
@@ -343,7 +349,8 @@ ENTRIES: tuple = (
     _entry("openai", "ai", "OpenAI API key", "Runs the text AI features when OpenAI is the chosen provider.",
            ("railway", "account"), _NEW_KEY, variables=("OPENAI_API_KEY",), provider="OpenAI"),
     _entry("openai-inspection", "ai", "OpenAI inspection API key",
-           "Dedicated credential for the development-only live voice and vehicle photo inspection features. Independent of the text AI provider choice.",
+           "Development-only voice and photo inspections. The isolated Ava preview references the development "
+           "credential for guided voice. Rotate both consumers together.",
            ("railway", "account"), _NEW_KEY, variables=("OPENAI_INSPECTION_API_KEY",), provider="OpenAI"),
     _entry("gemini", "ai", "Google Gemini API key",
            "Reads licence-disc photos. GOOGLE_API_KEY is accepted as another name for the same key.",

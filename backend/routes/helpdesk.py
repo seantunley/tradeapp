@@ -71,6 +71,7 @@ class Version(Input):
 class Change(Version):
     message: str = Field("", max_length=3000)
     internal: bool = False
+    category: Category | None = None
     priority: Literal["low", "normal", "high", "urgent"] | None = None
     status: Literal["open", "waiting", "resolved", "closed"] | None = None
     assignee_id: str | None = Field(None, max_length=80)
@@ -244,7 +245,7 @@ async def staff_change(t, user, body):
     if body.reopen:
         raise HTTPException(422, "Use the Open status.")
     if body.internal:
-        if not body.message or body.model_fields_set & {"status", "priority", "assignee_id"}:
+        if not body.message or body.model_fields_set & {"status", "priority", "category", "assignee_id"}:
             raise HTTPException(422, "Save the internal note separately.")
         return "Internal note"
     actions = []
@@ -261,6 +262,12 @@ async def staff_change(t, user, body):
     if body.priority and body.priority != t["priority"]:
         t["priority"] = body.priority
         actions.append("Priority changed to " + body.priority)
+    if body.category and body.category != t["category"]:
+        # Only a bug or a feature request can hold an engineering issue, so the link would be stuck on anything else.
+        if (t.get("issue_number") or t.get("issue_claim")) and body.category not in ("bug", "feature"):
+            raise HTTPException(409, "An engineering issue is attached. Ask a helpdesk manager to remove the link first.")
+        actions.append(f"Category changed from {t['category']} to {body.category}")
+        t["category"] = body.category
     if actions:
         # Housekeeping has its own staff-only event, even if a reply accompanies it.
         if t["status"] == "new" and body.assignee_id and not body.status and not body.message:

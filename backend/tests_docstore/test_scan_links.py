@@ -175,31 +175,44 @@ def test_cooldown_and_quota(monkeypatch):
     assert other_dealership == 200
 
 
-def test_sms_failure_and_base_url(monkeypatch):
-    monkeypatch.setenv("BULKSMS_TOKEN_ID", "id")
+def test_sms_goes_through_the_provider_set_up_in_the_cockpit(monkeypatch):
+    """Sent only with an absolute address, SMS switched on and sending not paused; a timeout shows the link (#1610)."""
+    monkeypatch.setenv("NOTIFICATIONS_ENABLED", "true")
+    monkeypatch.setenv("BULKSMS_TOKEN_ID", "token-id")
     monkeypatch.setenv("BULKSMS_TOKEN_SECRET", "secret")
-    calls = []
+    calls, answer = [], {"up": True}
 
-    async def no_network(self, request):
-        calls.append(str(request.url))
-        raise httpx.ConnectTimeout("BulkSMS unreachable")
-    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", no_network)
+    async def network(self, request):
+        calls.append((str(request.url), request.content.decode()))
+        if not answer["up"]:
+            raise httpx.ConnectTimeout("BulkSMS unreachable")
+        return httpx.Response(201, json=[{"id": "m1"}])
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", network)
 
     async def scenario(api, tokens, db):
         await _phone(db)
-        out = []
-        for base in ("tradeapp.co.za", "https://app.tradeapp.co.za/"):
-            monkeypatch.setenv("APP_BASE_URL", base)
-            await db.scan_links.delete_many({})
-            r = await api.post("/api/scan-links", headers=auth(tokens["a"]))
-            out.append((r.status_code, r.json()))
-        return out, await db.scan_links.count_documents({})
 
-    (bad, good), rows = run(monkeypatch, scenario)
-    assert bad[0] == 200 and bad[1]["sent"] is False and bad[1]["url"].startswith("/scan?link=")  # not absolute: no SMS
-    assert good[0] == 200 and good[1]["sent"] is False  # SMS timed out: the link is shown instead, no 500
-    assert good[1]["url"] == f"https://app.tradeapp.co.za/scan?link={good[1]['id']}"
-    assert calls == ["https://api.bulksms.com/v1/messages"] and rows == 1
+        async def ask(base="https://app.tradeapp.co.za/", up=True, on=True, paused=False):
+            monkeypatch.setenv("APP_BASE_URL", base)
+            answer["up"] = up
+            await db.scan_links.delete_many({})
+            await db.notification_settings.delete_many({})
+            await db.notification_settings.insert_one({"_id": "s", "id": settings.ID, "revision": 1, "dispatch_paused": paused,
+                                                       "channels": {"sms": {"enabled": on}}, "providers": {}, "health": {}})
+            sent = len(calls)
+            r = await api.post("/api/scan-links", headers=auth(tokens["a"]))
+            return r.status_code, r.json(), len(calls) - sent
+        return [await ask(), await ask(base="tradeapp.co.za"), await ask(up=False), await ask(on=False), await ask(paused=True)]
+
+    from notifications import settings
+    good, no_address, down, off, paused = run(monkeypatch, scenario)
+    assert [r[0] for r in (good, no_address, down, off, paused)] == [200] * 5  # never a 500: the screen shows the link
+    assert good[1]["sent"] is True and good[2] == 1
+    assert good[1]["url"] == f"https://app.tradeapp.co.za/scan?link={good[1]['id']}" and good[1]["url"] in calls[0][1]
+    assert calls[0][0] == "https://api.bulksms.com/v1/messages" and "+27825550142" in calls[0][1]
+    assert no_address[1]["sent"] is False and no_address[1]["url"].startswith("/scan?link=") and no_address[2] == 0
+    assert down[1]["sent"] is False and down[2] == 1
+    assert off[1]["sent"] is False and paused[1]["sent"] is False and off[2] == paused[2] == 0
 
 
 def test_group_manager_link_bound_to_dealership(monkeypatch):

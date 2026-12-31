@@ -23,7 +23,7 @@ export type Rate = Work & {
   year?: number | null;
   province?: string | null;
 };
-type Actual = Work & { amount: number; invoice: string };
+type Actual = Work & { amount: number; invoice: string; supplier_name?: string | null };
 export type Line = {
   index: number; panel?: string | null; category: string; area?: string | null; estimate: number;
   supplier_id?: string | null; supplier_name?: string | null; actual?: Actual | null;
@@ -48,6 +48,14 @@ export type Editor = { book: Rates; rate?: Rate } | { book: Invoices; line: Line
 export const workName = (line: Line) => [line.category, line.area].filter(Boolean).join(" · ");
 export const today = () => sastDate(new Date());
 
+/** The workshops to choose from: the list, and the one a saved invoice names even if it was deleted since. */
+export function workshops(edit: Editor) {
+  const saved = "line" in edit ? edit.line.actual : undefined;
+  const { suppliers } = edit.book;
+  return saved?.supplier_id && !suppliers.some(s => s.id === saved.supplier_id)
+    ? [...suppliers, { id: saved.supplier_id, name: (saved.supplier_name || "Supplier") + " (deleted)" }] : suppliers;
+}
+
 export function initialForm(edit: Editor) {
   const rate = "line" in edit ? undefined : edit.rate;
   const line = "line" in edit ? edit.line : undefined;
@@ -58,7 +66,7 @@ export function initialForm(edit: Editor) {
   return {
     operation: saved?.operation ?? (options.length === 1 ? options[0] : ""),
     repairer: saved?.repairer ?? "",
-    supplier_id: edit.book.suppliers.some(s => s.id === supplier) ? supplier! : "",
+    supplier_id: workshops(edit).some(s => s.id === supplier) ? supplier! : "",
     as_of: saved?.as_of ?? today(), paint: saved?.paint ?? "", parts: saved?.parts ?? "",
     tyre_size: saved?.tyre_size ?? "", panel, source: rate?.source ?? "dealer",
     low: String(rate?.low ?? ""), high: rate && rate.high !== rate.low ? String(rate.high) : "",

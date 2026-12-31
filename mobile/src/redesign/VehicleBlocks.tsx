@@ -108,12 +108,14 @@ export function VehicleBlocks<T>({ rows, rowKey, label, empty, renderBlock, test
   );
 }
 
-export function VehicleBlock({ photo, photoBadge, vehicle, fallback, titleBadge, description, plate, plateAside, children, action, onPress, testID }: {
+export function VehicleBlock({ photo, photoBadge, vehicle, fallback, titleBadge, description, plate, plateAside, children, action, aside, onPress, testID }: {
   photo?: ListPicture; vehicle: VehicleListIdentity; fallback?: string; description: string; plate?: string | null; children: React.ReactNode;
   photoBadge?: React.ReactNode; titleBadge?: React.ReactNode; plateAside?: React.ReactNode;
   action: string; onPress: () => void; testID: string;
+  /** A second action, over the picture: beside the card's own button, never inside it. */
+  aside?: React.ReactNode;
 }) {
-  return (
+  const block = (
     <Pressable accessibilityRole="button" onPress={onPress} testID={testID}
       style={({ hovered }) => [s.block, hovered && s.blockHover]}>
       <View style={s.photo}>
@@ -146,6 +148,7 @@ export function VehicleBlock({ photo, photoBadge, vehicle, fallback, titleBadge,
       </View>
     </Pressable>
   );
+  return aside ? <View style={s.withAside}>{block}<View style={s.aside}>{aside}</View></View> : block;
 }
 
 export function VehicleBlockStats({ items }: { items: { label: string; value: React.ReactNode }[] }) {
@@ -170,6 +173,8 @@ const s = StyleSheet.create({
   scrollContent: { paddingBottom: 16 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: GAP },
   block: { flex: 1, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, backgroundColor: C.ink, overflow: "hidden" },
+  withAside: { flex: 1 },
+  aside: { position: "absolute", top: 9, right: 9, borderRadius: radius.nav, backgroundColor: C.ink },
   blockHover: { borderColor: C.fog, backgroundColor: C.head },
   photo: { position: "relative", width: "100%", aspectRatio: 16 / 9, backgroundColor: C.slate },
   photoBadge: { position: "absolute", top: 9, left: 9, right: 9, alignItems: "flex-start", pointerEvents: "box-none" },

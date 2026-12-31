@@ -191,6 +191,10 @@ change. A frontend rollback to the ticker revision restores the worklist as the 
 
 `node-forge` is 1.5.0 (#1600, #1599). Only Expo's command line and its code-signing helper use it, so it runs when the app is built and never in the app or on the server. A native build after this update is its real test.
 
+### ws and js-yaml moved in the lockfile (#1650)
+
+The app's build tools use `ws` 7.5.16 and 8.23.4 and `js-yaml` 3.15.3 and 4.3.3. The app that dealers load doesn't change, and there is no setting or release order. A new high-severity advisory fails the package check on every pull request and on `main`, so fix the package before merging anything else.
+
 ## 6. Deployment verification, rollback, monitoring
 
 1. Record approved main SHA, PRs, CI result/check URLs, changed migrations, build/runtime config diff; verify API and frontend deployments refer to intended revisions.
@@ -200,6 +204,12 @@ change. A frontend rollback to the ticker revision restores the worklist as the 
 5. Rollback app revision only if migration/data shape remains compatible. Revert Worker version if compatible with active secrets and origin state; never silently disable origin enforcement. Database restore only by explicit incident procedure after evaluating RPO and object consistency; do not run destructive scripts as deployment diagnostics.
 
 [Uptime workflow](../../.github/workflows/uptime.yml) every 10min plus manual, concurrency group uptime no cancellation, 7min job. UPTIME_API_URL default Railway, UPTIME_WEB_URL defaults to the development Cloudflare gateway, optional UPTIME_EDGE_API_URL adds /api/app-config probe checking version strings in JSON. Each probe max20s ×3 attempts, 15s wait, HTTP200 required. Opens one outage issue assigned owner, comments/closes when all recover; scheduled GitHub delay possible, not sub-minute monitoring. Direct /live does not prove gated API access; actual repo variable values not inspected. Monitor separately readiness, provider errors and user-visible actions. See [hosting](hosting-configuration-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md), [DR](disaster-recovery.md).
+
+### Public website check (#1617)
+
+[The website workflow](../../.github/workflows/website.yml) runs `node website/check.mjs` on a pull request that changes `website/` or an app file the website is built from: the logo, privacy policy, support content, inspection drawing, icons, fonts or Trust Report terms. It installs no packages, uses no secrets, deploys nothing and is not a required check. A draft skips it. Its output folder, `website/dist/`, is ignored by git. See [the website reference](../modules/public-website.md) for the publication process.
+
+Changes to `infrastructure/ava-demo/`, `backend/routes/inspection.py` or `backend/services/inspection_languages.py` also trigger this workflow. It runs `python3 infrastructure/ava-demo/bundle.py` before checking the site so a change to the inspection guide cannot silently break [the voice preview](../modules/ava-voice-demo.md). The bundle goes to the null device. This check neither starts a call nor reads the preview credential.
 
 ### Backup NOC route check (#1185)
 
@@ -746,7 +756,7 @@ through this once.
 5. **Going back.** An older server shows cars under the new keys as before. Delete that row before the newer version goes live again, so
    that the 90 seconds and the change run again.
 
-## Where a car was loaded (#1563, in review)
+## Where a car was loaded (#1563)
 
 Any order is safe: an older server ignores the field and an older app doesn't send it. The web headers and the web app must come from the same release, or the browser refuses every position without asking and cars are saved as "denied". A release is checked by loading a car and reading "Loaded from" on its admin page. iOS and Android need a new store build, because `expo-location` is native code; the store privacy forms must then declare precise location.
 
@@ -755,6 +765,10 @@ To stop collecting, set `geolocation=()` in the web policy and publish the web a
 ## The help desk's page in the web export (#1554)
 
 The export has a second page, `helpdesk.html`, written after preload-layouts.mjs. The [origin](../../infrastructure/cloudflare/web/origin.mjs) serves it for `/helpdesk`, always revalidated, and `/helpdesk.webmanifest` is kept for an hour like the root manifest. No new Worker, address or setting is needed. After a release, check that `/helpdesk` returns the title "TradeApp Helpdesk" and links `/helpdesk.webmanifest`. The recovery site serves only `index.html`; there the app itself switches the page's title, manifest and icons.
+
+## The BulkSMS token (#1610)
+
+Install the BulkSMS token in Cockpit > Notifications and switch SMS on there. The scan link uses it too, so `BULKSMS_TOKEN_ID` and `BULKSMS_TOKEN_SECRET` are only a fallback when no token is installed in the cockpit. `NOTIFICATIONS_ENABLED` must be `true`, as for email.
 
 ## Revision history
 
