@@ -435,6 +435,7 @@ async def main():
         raise RuntimeError("Market worker requires a writable deployment and shared coordination")
     if config._HOSTED and (not config.IS_PRODUCTION or not db._runtime_only or os.getenv("AUDIT_GUARD_REQUIRED") != "true"):
         raise RuntimeError("Hosted market worker needs production settings, restricted runtime mode and audit guards")
+    net.enable_worker_diagnostics(governance.ConsoleRedaction())
     governance.use_database(db)
     try:
         # Install the normal audit hook before optional listing history can be written.
