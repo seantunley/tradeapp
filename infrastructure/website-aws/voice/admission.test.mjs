@@ -1,16 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { previewKey } from "./credential.mjs";
-import { admissions, withCheckLease } from "./admission.mjs";
+import { admissions, sastDay, withCheckLease } from "./admission.mjs";
 
 const sdp = "v=0\r\nm=audio 9\r\nm=application 9\r\n";
 const host = "test.example";
 const ip = "192.0.2.1";
-function fixture(overrides={}, onClaim=()=>true) {
+function fixture(overrides={}, onClaim=()=>true, time=1800000000000) {
   let reads = 0;
-  let time = 1800000000000;
-  let state = {enabled:true,seed:"test",version:1,used:5,notBefore:0,active:null,recent:{},seen:[],checks:0,reset:0,...overrides};
-  const f = admissions({now:()=>time,until:time+7200000,allowedHosts:[host],
+  let state = {enabled:true,seed:"test",version:1,quotaDay:sastDay(time),used:5,notBefore:0,active:null,recent:{},seen:[],checks:0,reset:0,...overrides};
+  const f = admissions({now:()=>time,allowedHosts:[host],
     read:async()=>{ reads++; return structuredClone(state); }, replace:async(v,doc)=>{
       if (state.version !== v) return false;
       state = doc;
@@ -131,14 +130,62 @@ test("rejects altered, expired and wrong-address tickets, bad origins and video"
   assert.equal((await f.handle(f.req(token))).status,403);
   assert.equal(f.state.used,5);
 });
-test("a full minute must fit and only 24 tickets are issued per minute",async()=>{
+test("only 24 tickets are issued per minute, with no fixed trial expiry",async()=>{
   const f=fixture();
   for(let i=0;i<24;i++)assert.ok(await f.ticket());
   assert.equal((await f.handle(f.req())).status,429);
   f.advance(60000);
   assert.ok(await f.ticket());
-  f.advance(7080000);
-  assert.equal((await f.handle(f.req())).status,503);
+  f.advance(60 * 86400000);
+  assert.equal((await f.handle(f.req())).status,200);
+});
+
+const midnight = Date.parse("2027-01-31T22:00:00Z");
+test("twenty starts site-wide reset at midnight SAST, even with concurrent first starts",async()=>{
+  const f = fixture({used:19}, undefined, midnight-1);
+  const a = await f.ticket("192.0.2.2"), b = await f.ticket("192.0.2.3");
+  const last = await f.handle(f.req(await f.ticket()));
+  await f.release(last.nonce);
+  assert.deepEqual(await f.handle(f.req(null,"192.0.2.2")),{status:429,dailyLimit:true});
+  f.advance(1);
+  const results = await Promise.all([f.handle(f.req(a,"192.0.2.2")), f.handle(f.req(b,"192.0.2.3"))]);
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,429]);
+  assert.equal(f.state.used,1);
+  assert.equal(f.state.quotaDay,sastDay(midnight));
+  assert.equal(f.state.seen.length,1);
+  assert.deepEqual(f.state.previousSeen,[last.nonce]);
+  await f.release(f.state.active);
+  assert.equal((await f.handle(f.req())).status,429);
+  f.advance(600000);
+  assert.equal((await f.handle(f.req())).status,200);
+  assert.equal(f.state.used,1);
+});
+
+test("midnight preserves an active call and check limits, then the next day discards old nonces",async()=>{
+  const f = fixture({},undefined,midnight-1000);
+  for(let i=0;i<23;i++) await f.ticket();
+  const call = await f.handle(f.req(await f.ticket()));
+  f.advance(1000);
+  assert.equal((await f.handle(f.req(null,"192.0.2.2"))).status,429);
+  assert.equal(f.state.active,call.nonce);
+  await f.release(call.nonce);
+  assert.equal((await f.handle(f.req(null,"192.0.2.2"))).status,429);
+  f.advance(60000);
+  assert.ok(await f.ticket("192.0.2.2"));
+  assert.equal(f.state.used,0);
+  assert.deepEqual(f.state.previousSeen,[call.nonce]);
+  f.advance(86400000);
+  assert.ok(await f.ticket());
+  assert.deepEqual(f.state.previousSeen,[]);
+  assert.deepEqual(f.state.recent,{});
+});
+
+test("a missing or future quota date never grants a new allowance",async()=>{
+  for (const quotaDay of [undefined, sastDay(midnight)+1]) {
+    const f=fixture({quotaDay,used:20},undefined,midnight);
+    assert.equal((await f.handle(f.req())).status,503);
+    assert.equal(f.state.used,20);
+  }
 });
 
 test("read a single preview key without treating arbitrary secret text as a credential", () => {

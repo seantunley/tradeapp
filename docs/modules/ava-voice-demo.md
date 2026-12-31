@@ -2,6 +2,8 @@
 
 TradeAPP Engineering maintains the temporary development demo for #1630. It is a practice call for a fictional vehicle. The anonymous visitor cannot open the signed-in inspection, load a vehicle or save findings.
 
+The public AWS site uses the [daily allowance](#aws-handover-1628). The following standalone service is retired. Its fixed trial budget and expiry apply only to that service.
+
 ## Path through the demo
 
 ```mermaid
@@ -65,6 +67,10 @@ The preview closes admission before its UTC deadline. To pause sooner, expire th
 
 ## AWS handover (#1628)
 
+The owner approved **20 starts per South African calendar day** across the site. The allowance renews at midnight SAST (22:00 UTC) without a scheduled job or fixed trial expiry. A reservation counts even if connection fails. Opening the panel uses a browser check only. After the twentieth start, the panel explains when to try again. The example remains available. The cap bounds scheduled voice time to 1,200 seconds per day's starts, with variable provider charges.
+
+The conditional write stores `quotaDay` as the whole number of days since the Unix epoch after adding two hours. The first successful check or reservation on a later day rolls the count forward. A call crossing midnight keeps its slot until closure. Preserve the ten-minute address cooldown, verification rate window and prior day's ticket nonces so a midnight boundary cannot bypass them. Old entries are pruned on rollover. Missing or future dates refuse admissions.
+
 The [runtime stack](../../infrastructure/website-aws/voice/runtime.json) deploys the [supervisor](../../infrastructure/website-aws/voice/handler.mjs). Only the designated distribution may invoke its signed function URL. The homepage loads a same-origin challenge frame on demand. AWS WAF verifies the browser before the request reaches the origin. CloudFront supplies the viewer address and host. The browser sends the SHA-256 body digest for signed uploads. See [AWS signing requirements](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-lambda.html).
 
 ```mermaid
@@ -80,7 +86,10 @@ sequenceDiagram
   Page->>Page: Visitor presses Start and grants microphone access
   Page->>Edge: GET /ava/available
   Edge->>Gate: Signed request
-  Gate->>Counter: Check allowance and rate
+  Gate->>Counter: Check active call and rate
+  opt New SAST day with no active call
+    Gate->>Counter: Renew daily count in the conditional write
+  end
   Gate-->>Page: Short-lived ticket bound to address and host
   Page->>Edge: POST /ava/start after permission
   Edge->>Gate: Signed body
@@ -95,10 +104,10 @@ sequenceDiagram
   Gate->>Counter: Release only on confirmed closure
 ```
 
-1. Run `node --test infrastructure/website-aws/voice/admission.test.mjs infrastructure/ava-demo/demo.test.mjs`. Package with `python infrastructure/website-aws/voice/package.py <installed-ws-directory>` using the pinned mobile dependency `ws` 8.23.4. Check the package integrity against `mobile/yarn.lock` before bundling. Stage the private bundle in the stack's retained bucket before configuring the function. Keep the original UTC deadline. Invoke the IAM-only readiness operation to verify secret format and ledger presence. A successful check says nothing about model access.
+1. Run `node --test infrastructure/website-aws/voice/admission.test.mjs infrastructure/ava-demo/demo.test.mjs`. Package with `python infrastructure/website-aws/voice/package.py <installed-ws-directory>` using the pinned mobile dependency `ws` 8.23.4. Check the package integrity against `mobile/yarn.lock` before bundling. Stage the private bundle in the stack's retained bucket before configuring the function. For an existing trial, add the current SAST day to the ledger under its version condition before updating the bundle and removing the stack expiry. Keep every other field, including the count. Never overwrite a concurrent claim. Invoke the IAM-only readiness operation to verify secret format and ledger presence. A successful check says nothing about model access.
 2. Verify the challenge in a browser, the invalid offer response and the recorded sample. A missing ledger must refuse starts. Confirm the new public site is reachable. Pause old admissions, drain any call and recheck the final total. Keep the old preview paused while AWS admits calls.
-3. Create the `preview` row only if absent. The [admission code](../../infrastructure/website-aws/voice/admission.mjs) expects a numeric version starting at one and a JSON payload containing the final used count, enabled flag, empty active slot, fresh private random seed, empty recent map and seen list, and zero checks and reset. Set notBefore to at least ten minutes after the last old reservation and allow the previous verification window to expire. Never copy addresses or credentials into a handoff. The dialog checks availability after the browser challenge and before enabling Start. Busy or unavailable responses leave the microphone untouched. The client discards the probe ticket and requests a fresh two-minute ticket after permission. Each check counts toward the verification limit. Only a successful reservation counts as a start. Three expiring leases bound concurrent checks. Cleanup failure logs a generic warning and leaves the check lease to expire after 100 seconds. The supervisor still receives the reservation. A start writes a fresh invocation ID alongside the active ticket nonce. On a lost acknowledgement or a conditional conflict, a consistent read can recover that invocation's reservation before contacting the provider. A competing replay cannot inherit the reservation. A failed read or uncertain ownership stops startup. An uncertain provider outcome still requires operator review. Confirmed release clears both identifiers.
-4. Build and verify with `node website/build.mjs --aws-interim --ava-demo` and `node infrastructure/website-aws/check.mjs --ava-demo`. Publish assets before HTML. Test microphone denial and the 60-second deadline. On rollback, pause AWS admissions with a version-checked update and publish the recorded-only site. Reconcile consumed starts and active state before any legacy restart. Never restore a stale allowance.
+3. Create the `preview` row only if absent. The [admission code](../../infrastructure/website-aws/voice/admission.mjs) expects a numeric version starting at one and a JSON payload containing the current quotaDay, final used count, enabled flag, empty active slot, fresh private random seed, empty recent map and seen list, and zero checks and reset. Set notBefore to at least ten minutes after the last old reservation and allow the previous verification window to expire. Never copy addresses or credentials into a handoff. The dialog checks availability after the browser challenge and before enabling Start. Busy or unavailable responses leave the microphone untouched. The client discards the probe ticket and requests a fresh two-minute ticket after permission. Each check counts toward the verification limit. Only a successful reservation counts as a start. Three expiring leases bound concurrent checks. Cleanup failure logs a generic warning and leaves the check lease to expire after 100 seconds. The supervisor still receives the reservation. A start writes a fresh invocation ID alongside the active ticket nonce. On a lost acknowledgement or a conditional conflict, a consistent read can recover that invocation's reservation before contacting the provider. A competing replay cannot inherit the reservation. A failed read or uncertain ownership stops startup. An uncertain provider outcome still requires operator review. Confirmed release clears both identifiers.
+4. Build and verify with `node website/build.mjs --aws-interim --ava-demo` and `node infrastructure/website-aws/check.mjs --ava-demo`. Publish assets before HTML. Test microphone denial and the 60-second deadline. On rollback, pause AWS admissions with a version-checked update and publish the recorded-only site. Keep the legacy trial closed. Before rolling back to a build that requires a deadline, restore its stack parameter with admissions disabled. Never restore a stale allowance.
 
 ## Revision history
 

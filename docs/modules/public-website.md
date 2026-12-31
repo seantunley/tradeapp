@@ -2,7 +2,13 @@
 
 The marketing site for tradeapp.co.za (#1617). It shows dealers what a bad trade-in costs them and how to compare covers before committing, and gets them to request access. It also links to sign-in, support and the legal pages. It is separate from the app.
 
-**Public interim site, 31 December 2026 (#1628, implementation in review).** The owner approved switching tradeapp.co.za and www to AWS and retiring the old apex app routes. Cloudflare supplies DNS. The [AWS template](../../infrastructure/website-aws/staging.json) serves the public site through CloudFront and WAF from a private S3 bucket. AWS is primary and Railway is reserved for recovery. The AWS site offers the recorded example and a 60-second live Ava preview using the transferred allowance. The legacy voice service expired and the temporary site is owner-only.
+**Public interim site, 31 December 2026 (#1628, implementation in review).** The owner approved switching tradeapp.co.za and www to AWS and retiring the old apex app routes. Cloudflare supplies DNS. The [AWS template](../../infrastructure/website-aws/staging.json) serves the public site through CloudFront and WAF from a private S3 bucket. AWS is primary and Railway is reserved for recovery. The AWS site offers the recorded example and a 60-second live Ava preview with [20 starts across the site per day](ava-voice-demo.md#aws-handover-1628). At the limit the panel gives the next opening time, midnight South African time. The legacy voice service expired and the temporary site is owner-only.
+
+## When the live demo is full
+
+Opening the [voice panel](../../infrastructure/ava-demo/demo.js) checks availability before offering microphone access. A reservation consumes one start, even if the browser disconnects during setup. If the network address has started a call within ten minutes or another call is active, the panel shows a temporary busy message. Exhausting the site allowance shows the midnight reset message. The example on the homepage remains usable.
+
+To verify without spending a start, simulate a 429 response with `{"dailyLimit":true}` from `/ava/available`. Confirm the panel gives the South African reset time without opening a microphone prompt. Repeat with a successful initial check and a refusal after permission. Confirm that the browser releases the audio track and the visitor can close the dialog without leaving the page.
 
 ## What it is
 

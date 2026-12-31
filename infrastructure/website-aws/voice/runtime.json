@@ -156,9 +156,6 @@
             "ALLOWANCE": {
               "Ref": "Allowance"
             },
-            "AVA_DEMO_UNTIL": {
-              "Ref": "Until"
-            },
             "PREVIEW_HOST": {
               "Ref": "PreviewHost"
             }
@@ -246,9 +243,6 @@
     "PreviewHost": {
       "Type": "String",
       "AllowedPattern": "[a-z0-9]+\\.cloudfront\\.net"
-    },
-    "Until": {
-      "Type": "String"
     },
     "Bundle": {
       "Type": "String",

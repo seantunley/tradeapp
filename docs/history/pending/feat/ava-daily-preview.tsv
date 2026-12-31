@@ -1,0 +1,4 @@
+docs/modules/ava-voice-demo.md	| 2026-12-31 | {version} | Describe daily limits, rollover, replay protection and migration (#1628). |
+docs/modules/public-website.md	| 2026-12-31 | {version} | Document the shared daily allowance and visitor message (#1628). |
+docs/architecture/configuration-register.md	| 2026-12-31 | {version} | Retire the fixed AWS trial deadline (#1628). |
+docs/architecture/deployment-and-release.md	| 2026-12-31 | {version} | Record the conditional allowance migration and release order (#1628). |

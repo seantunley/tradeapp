@@ -12,7 +12,6 @@ const secrets = new SecretsManagerClient({maxAttempts:2});
 const TableName = process.env.ALLOWANCE;
 const id = {S:"preview"};
 const gate = admissions({
-  until: Date.parse(process.env.AVA_DEMO_UNTIL),
   allowedHosts: ["tradeapp.co.za", process.env.PREVIEW_HOST].filter(Boolean),
   async read() {
     const row = (await db.send(new GetItemCommand({TableName, Key:{id}, ConsistentRead:true}))).Item;
@@ -89,6 +88,7 @@ export const handler = awslambda.streamifyResponse(async (event, stream) => {
       return;
     }
     const claim = await check(event);
+    if (claim.dailyLimit) return send(429, {dailyLimit:true});
     if (!claim.nonce) return send(claim.status, claim.ticket ? {ticket:claim.ticket} : {});
     let key;
     try { key = await getKey(); } catch { key = ""; }
