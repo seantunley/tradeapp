@@ -2,6 +2,7 @@ import Activity from "lucide-react-native/icons/activity";
 import Archive from "lucide-react-native/icons/archive";
 import BellRing from "lucide-react-native/icons/bell-ring";
 import Bot from "lucide-react-native/icons/bot";
+import Mic from "lucide-react-native/icons/mic";
 import Building2 from "lucide-react-native/icons/building-2";
 import Car from "lucide-react-native/icons/car";
 import ClipboardCheck from "lucide-react-native/icons/clipboard-check";
@@ -53,6 +54,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { key: "catalogue", label: "Make catalogue", icon: Car, testID: "cockpit-view-catalogue" },
       { key: "partner-api", label: "Partner API", icon: PlugZap, testID: "cockpit-view-partner-api" },
       { key: "ai", label: "AI", icon: Bot, testID: "cockpit-view-ai" },
+      { key: "ava", label: "AVA", icon: Mic, testID: "cockpit-view-ava" },
       { key: "notifications", label: "Notifications", icon: BellRing, testID: "cockpit-view-notifications" },
     ],
   },

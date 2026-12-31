@@ -136,6 +136,9 @@ ACCESS = {
         POST /api/drafts
         POST /api/drafts/checkpoint
         POST /api/helpdesk/tickets
+        GET /api/inspection/features
+        PUT /api/inspection/learning
+        POST /api/inspection/learning/suggestions
         GET /api/inspection/preferences
         PATCH /api/inspection/preferences
         POST /api/inspection/conditions
@@ -143,6 +146,7 @@ ACCESS = {
         POST /api/inspection/recordings
         POST /api/inspection/voice
         POST /api/inspection/voice/ready
+        POST /api/inspection/voice/video
         GET /api/my-dealership
         PATCH /api/my-dealership
         GET /api/my-dealership/invoice-details.pdf
@@ -377,6 +381,7 @@ ACCESS = {
         GET /api/admin/audit/integrity
         POST /api/admin/audit/verify
         GET /api/admin/audit/{collection}/{entity_id}
+        GET /api/admin/ava
         GET /api/admin/billing/balances
         GET /api/admin/billing/clients
         PATCH /api/admin/billing/clients/{client_id}
@@ -572,6 +577,7 @@ ACCESS = {
         POST /api/admin/ai/chatgpt/retry-revoke
         POST /api/admin/ai/chatgpt/start
         PUT /api/admin/ai/settings
+        PATCH /api/admin/ava
         POST /api/admin/staff
         POST /api/backups/controls
         POST /api/helpdesk/staff

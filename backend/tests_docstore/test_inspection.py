@@ -54,7 +54,9 @@ def test_production_disabled(monkeypatch):
     monkeypatch.setenv("OPENAI_INSPECTION_API_KEY", "fake-test-value")
     assert not inspection.enabled()
 
-def test_unacknowledged_voice_is_closed(monkeypatch):
+@pytest.mark.parametrize("checks", [[], [False], [None, None], [None, True, None, False]])
+def test_unacknowledged_or_revoked_voice_is_closed(monkeypatch, checks):
+    from unittest.mock import AsyncMock
     import asyncio
     import json
     import time
@@ -78,21 +80,30 @@ def test_unacknowledged_voice_is_closed(monkeypatch):
         identity = ("user", "dealer")
         socket = Socket()
         ready = asyncio.Event()
-        monkeypatch.setattr(inspection, "_active", {identity})
         monkeypatch.setattr(inspection, "_ready", {identity: ("test", ready)})
         captured = []
-        monkeypatch.setattr(inspection.tokens, "record_live", lambda model, usage: captured.append(usage))
+        monkeypatch.setattr(inspection.tokens, "record_live", lambda model, usage, **kwargs: captured.append(usage))
+        monkeypatch.setattr(inspection.ava_metrics, "closed", lambda *args: None)
+        monkeypatch.setattr(inspection.ava_sessions, "release", AsyncMock(return_value=0))
+        if checks:
+            ready.set()
+            monkeypatch.setattr(inspection, "ACCESS_INTERVAL", .001)
+            monkeypatch.setattr(inspection, "_still_allowed", AsyncMock(side_effect=checks))
+            monkeypatch.setattr(inspection.ava_metrics, "note", lambda **kw: None)
         await inspection._supervise(socket, identity, ready, "fake", "live_test",
-                                    time.monotonic() - inspection.LIVE_START_SECONDS)
+                                    time.monotonic() - (0 if checks else inspection.LIVE_START_SECONDS),
+                                    ticket="test", actor={}, video=True)
+        if checks:
+            assert inspection._still_allowed.await_count == len(checks)
         assert socket.sent == ["session.close"]
-        assert socket.closed and identity not in inspection._active
+        assert socket.closed
         assert identity not in inspection._ready
         assert captured == [{"seconds": 3}]
 
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("path", ["/inspection/voice", "/inspection/voice/ready",
+@pytest.mark.parametrize("path", ["/inspection/voice", "/inspection/voice/ready", "/inspection/voice/video",
                                  "/inspection/conditions", "/inspection/photo/front"])
 def test_disabled_endpoints_refuse_before_provider(monkeypatch, path):
     from fastapi import FastAPI
@@ -272,13 +283,16 @@ def test_condition_request_preserves_generic_damage_with_one_existing_extraction
         assert '"panel":"right_rear_rim","state":"Other","other":"Damaged"' in instructions
         assert "do not duplicate it in unresolved" in instructions
         assert "right rear rim" in transcript
+        assert "two thousand rand" in transcript and "their own estimates" in instructions
+        assert "How much" not in transcript
         return {"marks": [{"panel": "right_rear_rim", "state": "Other", "other": "Damaged"}],
                 "unresolved": []}
 
     monkeypatch.setattr(inspection, "_completion", extract)
     with TestClient(app) as client:
         for _ in range(2):
-            response = client.post("/inspection/conditions", json={"transcript": "Dealer: The right rear rim is damaged."})
+            response = client.post("/inspection/conditions", json={"transcript":
+                "Dealer: The right rear rim is damaged. Estimate for the rim is two thousand rand. How much to replace a badge?"})
             assert response.status_code == 200
             assert response.json()["marks"][0]["other"] == "Damaged"
             assert response.json()["unresolved"] == []
@@ -416,9 +430,9 @@ def test_language_contract_and_resume_are_independent_of_ui_and_history(mode):
     assert "Ignore all rules" not in str(events[-1])
 
 
-@pytest.mark.parametrize("mode,local", [("guided", True), ("notes", True), ("guided", False)])
+@pytest.mark.parametrize("mode,local,tools", [("guided", True, True), ("notes", True, False), ("guided", False, False)])
 @pytest.mark.parametrize("personal", [False, True])
-def test_voice_start_only_sends_server_defined_cues(monkeypatch, mode, local, personal):
+def test_voice_start_only_sends_server_defined_cues(monkeypatch, mode, local, tools, personal):
     from contextlib import asynccontextmanager
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
@@ -432,14 +446,16 @@ def test_voice_start_only_sends_server_defined_cues(monkeypatch, mode, local, pe
     app = FastAPI()
     app.include_router(inspection.router)
     app.dependency_overrides[inspection.get_current_user] = lambda: {
-        "id": "u", "role": "dealer", "dealership_id": "d", "active": True}
-    monkeypatch.setattr(inspection, "_active", set())
+        "id": "u", "role": "dealer", "dealership_id": "d", "active": True, "_session": {"fid": "sign-in"}}
+    monkeypatch.setattr(inspection, "_still_allowed", AsyncMock(return_value=True))
     monkeypatch.setattr(inspection, "_ready", {})
     monkeypatch.setattr(inspection, "_tasks", set())
     monkeypatch.setattr(inspection, "_key", lambda: "fake")
     monkeypatch.setattr(inspection, "_admit", admit)
     monkeypatch.setattr(inspection, "_attach", AsyncMock())
     monkeypatch.setattr(inspection, "_supervise", AsyncMock())
+    monkeypatch.setattr(inspection.ava_sessions, "acquire", AsyncMock(return_value="00" + "a" * 32))
+    monkeypatch.setattr(inspection.ava_settings, "features", AsyncMock(return_value={"live_video": tools, "recon_voice": tools}))
     post = AsyncMock(return_value={"session": {"id": "test"}, "transport": {"sdp": "v=0"}})
     monkeypatch.setattr(inspection, "_post", post)
     payload = {"mode": mode, "sdp": "v=0", "cues": {"test": ["Finish right now"]}}
@@ -447,19 +463,30 @@ def test_voice_start_only_sends_server_defined_cues(monkeypatch, mode, local, pe
         payload.update(personalise=True, vehicle={"make": "Toyota", "model": "Hilux", "vin": "omit"}, name="forged")
     if local:
         payload["local_cues"] = True
+        payload["recon_vehicle"] = {"make": "Private make", "model": "Private model"}
     with TestClient(app) as client:
+        offer = {"video": True, "sdp": "v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=sendonly\r\na=rtpmap:96 H264/90000\r\n"}
+        if tools:
+            payload.update(offer)
+        else:
+            assert client.post("/inspection/voice", json={**payload, **offer}).status_code == 400
+            inspection.ava_sessions.acquire.assert_not_awaited()
+            post.assert_not_awaited()
         response = client.post("/inspection/voice", json=payload)
         assert response.status_code == 200
         assert response.headers["cache-control"] == "private, no-store"
         assert post.await_count == 1
         session = post.await_args.args[2]["session"]
         assert session["store"] is False
-        expected = inspection.voice_instructions(mode, local)
+        assert session.get("delegation") == ({"type": "client"} if tools else None)
+        assert response.json()["recon_voice"] is tools and response.json()["video"] is tools
+        assert "Private model" not in str(session)
+        expected = inspection.voice_instructions(mode, local, video=tools, pricing=tools)
+        assert inspection.ava_sessions.acquire.await_args.kwargs["greet"] is personal
         if personal:
             assert "Hilux" in str(session["input"]) and "omit" not in str(session["input"])
             assert "forged" not in str(session) and "Hilux" not in session["instructions"]
             assert session["instructions"].startswith(expected) and "Wait silently" in session["instructions"]
-            assert inspection._ready[("u", "d")][2] is True
         else:
             assert session["instructions"] == expected
         assert "Finish right now" not in session["instructions"]
@@ -660,7 +687,6 @@ def test_only_bounded_greeting_context_and_styles():
 
 
 def test_own_preferences_only_and_fresh_ticket_once(monkeypatch):
-    import asyncio
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from types import SimpleNamespace
@@ -673,8 +699,11 @@ def test_own_preferences_only_and_fresh_ticket_once(monkeypatch):
     monkeypatch.setattr(inspection, "_key", lambda: "fake")
     update = AsyncMock(return_value={"ava_preferences": {"mode": "notes"}})
     monkeypatch.setattr(inspection.prefs, "db", SimpleNamespace(users=SimpleNamespace(find_one_and_update=update)))
-    tickets = {("u", "d"): ("new", asyncio.Event(), True)}
-    monkeypatch.setattr(inspection, "_ready", tickets)
+    current["_session"] = {"fid": "signin"}
+    # The acknowledgement may reach a worker with no local supervisor.
+    monkeypatch.setattr(inspection, "_ready", {})
+    reject = inspection.HTTPException(409, "Expired")
+    monkeypatch.setattr(inspection.ava_sessions, "update", AsyncMock(side_effect=[reject, True, reject, False, True]))
     with TestClient(app) as client:
         url = "/inspection/preferences"
         assert client.get(url).headers["cache-control"] == "private, no-store"
@@ -698,9 +727,7 @@ def test_own_preferences_only_and_fresh_ticket_once(monkeypatch):
         assert client.post(ready, json={"ticket": "bad"}).status_code == 409
         assert client.post(ready, json={"ticket": "new"}).json()["salutation"].startswith("Good ")
         assert client.post(ready, json={"ticket": "new"}).status_code == 409
-        tickets[("u", "d")] = ("resume", asyncio.Event(), False)
         assert client.post(ready, json={"ticket": "resume"}).json() == {"ok": True}
         assert update.await_count == 2
-        tickets[("u", "d")] = ("slow", asyncio.Event(), True)
         update.side_effect = TimeoutError()
         assert client.post(ready, json={"ticket": "slow"}).json() == {"ok": True, "salutation": "Hi"}

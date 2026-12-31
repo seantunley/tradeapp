@@ -72,12 +72,18 @@ The original API listed 132 names. Sixty-five were already represented, thirteen
 | Vehicle data | `KREDO_API_KEY`, `KREDO_BASE_URL`, `KREDO_CARTRUST_SKIP_HMAC`, `KREDO_PASSWORD`, `KREDO_USERNAME`, `OUTVIN_API_BASE`, `OUTVIN_PASSWORD`, `OUTVIN_USERNAME` | The API uses the two service origins, signature enforcement and five protected fields. No billable call was used to test them. |
 | Market comparisons | `MARKET_LISTINGS_STORE` | Live reads, queue, storage and local snapshots enabled. The worker reported through Valkey. |
 | Ava | `OPENAI_INSPECTION_API_KEY` | The dedicated inspection credential is available to the development API. The public preview is independent. |
-| Edge monitoring | `OPS_CF_ACCOUNT_ID`, `OPS_CF_ANALYTICS_TOKEN`, `OPS_CF_WORKER` | Local security findings and Tunnel state are monitored. Zone analytics still need a dedicated reader. |
+| Edge monitoring | `OPS_CF_ACCOUNT_ID`, `OPS_CF_ANALYTICS_TOKEN`, `OPS_CF_WORKER` | The API uses a dedicated zone analytics reader for the proxied development host. The retired Worker variables stay out of the API. Check live traffic, firewall events and crawler samples separately. |
 | Outside sales | `OUTSIDE_CONFIRMATION_ORIGIN`, `OUTSIDE_CONFIRMATION_SECRET` | Confirmation remains disabled as on the former site. A dedicated signing secret is staged. An isolated guest origin requires validation before activation. |
 | Push | `PUSH_IMAGE_URL`, `WEB_PUSH_CONTACT`, `WEB_PUSH_VAPID_PRIVATE_KEY` | New signing material and contact settings are scoped to this origin. Push delivery stays blocked. Do not reuse the previous browser subscriptions. |
-| Offsite audit proofs | `AUDIT_R2_ACCESS_KEY_ID`, `AUDIT_R2_ACCOUNT_ID`, `AUDIT_R2_BUCKET`, `AUDIT_R2_SECRET_ACCESS_KEY`, `AUDIT_R2_SEED_SHA256` | Database seals verified locally. Separate offsite audit seeding and locked destination verification are pending. Archive readback alone does not verify an audit anchor. |
+| Offsite audit proofs | `AUDIT_R2_ACCESS_KEY_ID`, `AUDIT_R2_ACCOUNT_ID`, `AUDIT_R2_BUCKET`, `AUDIT_R2_SECRET_ACCESS_KEY`, `AUDIT_R2_SEED_SHA256` | **Enabled on AWS development as of 31 December 2026.** The scheduled verifier compared the retained history and published a new checkpoint. Confirm the latest match and next check in Security NOC → Audit integrity. Keep the original locked audit history and its independently trusted seed fingerprint. Check every retained observation against the signed trail before enabling a single writer. Never reuse media keys or initialise a replacement history. A manual comparison does not turn on scheduled verification. |
 | Recovery access | `RECOVERY_ACCESS_KEY_ID`, `RECOVERY_BUCKET`, `RECOVERY_SECRET_ACCESS_KEY` | The host backup job supplies recovery credentials outside the application. Verify independent custody of the decryption material. |
 | Backup NOC | `BACKUP_BILLING_OFFSITE`, `BACKUP_KIT_REPORT`, `BACKUP_LOG_GROUP`, `BACKUP_NEON_DB_BRANCH`, `BACKUP_NEON_DB_PROJECT`, `BACKUP_NEON_DB_TOKEN`, `BACKUP_NEON_OPS_BRANCH`, `BACKUP_NEON_OPS_PROJECT`, `BACKUP_NEON_OPS_TOKEN`, `BACKUP_NOC`, `BACKUP_RAILWAY_BILLING_VOLUME`, `BACKUP_RAILWAY_REDIS_VOLUME`, `BACKUP_RAILWAY_TOKEN`, `BACKUP_S3_FILTER_ID`, `BACKUP_WEB_BUCKET` | The Cape Town reader uses bounded host evidence and its own journal. Former host tokens stay outside the API. The frontend restore passed. Configuration custody and a current Railway recovery rehearsal remain gaps. |
+
+### Security NOC release checks
+
+Preserve the hostname, zone identifier and dedicated read-only analytics credential on the development API. Check that the API can reach the provider over HTTPS after recreating it. Never pass these settings to the client. Start with the [Security NOC](security-noc.md) and compare both reading windows for the same hostname and period. A quiet crawler feed can be empty. Protect the administrative endpoint and check that signed-out requests remain denied.
+
+After an edge change, check the HTTPS redirect, minimum TLS version, allowed HTTP methods and rate limiting for sign-in and password recovery.
 
 ## Recovery procedure
 

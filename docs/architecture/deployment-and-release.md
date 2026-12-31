@@ -931,4 +931,10 @@ Deploy the API before the browser client so the server recognises new Other mark
 ### Inspection microphone policy (#1352)
 The development Cloudflare static origin now allows the microphone on the app's own origin (`microphone=(self)`) rather than blocking it everywhere. Browser permission remains mandatory; frames, other restricted permissions, and the CSP are unchanged. The frontend requests audio only on an explicit voice-start press. Production's web configuration is unchanged. After merge, verify the returned development HTML header, phone permission prompt, authenticated voice startup and finalization; a successful deploy does not establish provider entitlement.
 
+### Ava rollout (#1639)
+
+Roll out the [server controls](../modules/ava.md) and versioned audio reader before clients that upload indexed clips. Check the development camera and microphone policy on a real phone. Verify a denied camera leaves dictation available, cross-worker ticket acknowledgement succeeds and a stale ticket cannot release a new session. Keep live limits consistent across workers. The API flushes aggregate Ava counts on orderly shutdown. An abrupt exit may lose those readings and temporarily occupy a slot.
+
+To withdraw a tool, switch it off in AVA with a reason and check the audit entry. Disabling Show Ava can end video-capable conversations within about 30 seconds. Drain sessions and stop indexed uploads before reverting to a server without the new reader. Keep historical audio, settings revisions and audit records intact.
+
 The independent S3 static recovery copy intentionally retains `microphone=()` in `infrastructure/web-recovery/site.yaml`. In recovery mode the voice guide is unavailable, shows the microphone permission message, and the ordinary manual inspection remains available. Do not relax the recovery policy as part of this development-only fix.
