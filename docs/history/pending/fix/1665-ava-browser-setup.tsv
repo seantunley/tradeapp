@@ -1,0 +1,2 @@
+docs/modules/ava-voice-demo.md	| 2026-12-31 | {version} | Document the audio setup signals, cancellation and offline checks (#1665). |
+docs/modules/public-website.md	| 2026-12-31 | {version} | Explain the visitor messages and how to check a cancelled preview (#1665). |

@@ -41,6 +41,11 @@ export function mountAva(root, base = "") {
     if (widgetId != null) window.turnstile.remove(widgetId);
   }
   const unavailable = "Ava isn’t available right now.";
+  const browserCheck = "The browser check didn’t finish. Reload the page and try again.";
+  const micProblem = "We couldn’t open the microphone. Check your audio settings and close other calls.";
+  const audioSetup = "The browser couldn’t set up voice. Try a different browser or network.";
+  const connection = "The voice connection failed. Check your network or listen to the example.";
+  let problem = aws ? browserCheck : unavailable;
   const limit = "The demo is busy or your limit has been reached.";
   async function refusal(response) {
     if (response.status !== 429) return unavailable;
@@ -65,25 +70,30 @@ export function mountAva(root, base = "") {
     if ((!aws && !token) || stopped || start.disabled) return;
     start.disabled = start.hidden = check.hidden = true;
     end.hidden = false;
+    problem = micProblem;
     say("Allow your microphone");
     timeout = setTimeout(() => finish("Microphone permission timed out."), 25000);
     try {
       media = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
       if (stopped) return media.getTracks().forEach(track => track.stop());
       if (document.hidden) return finish(done);
-      say("Connecting to Ava…");
+      problem = unavailable;
+      say("Checking availability…");
       clearTimeout(timeout);
-      timeout = setTimeout(() => finish(unavailable), 24000);
+      timeout = setTimeout(() => finish(problem), 24000);
       // Start the short ticket lifetime only after the user grants microphone access.
       if (aws) {
         const r = await fetch(base + "/available", { signal: abort.signal, credentials: "same-origin" });
-        if (!r.ok) return finish(await refusal(r));
+        if (r.status !== 200) return finish(r.status === 202 ? browserCheck : await refusal(r));
         token = (await r.json()).ticket;
         if (!token || stopped) return finish(unavailable);
       }
-      pc = new RTCPeerConnection();
       const mic = media.getAudioTracks()[0];
+      if (!mic || mic.readyState === "ended") return finish(micProblem);
       mic.enabled = false;
+      problem = audioSetup;
+      say("Setting up audio…");
+      pc = new RTCPeerConnection();
       pc.addTrack(mic, media);
       pc.ontrack = event => {
         if (stopped) return;
@@ -91,7 +101,8 @@ export function mountAva(root, base = "") {
         listen();
       };
       pc.onconnectionstatechange = () => {
-        if (["closed", "disconnected", "failed"].includes(pc.connectionState)) finish(done);
+        if (pc.connectionState === "failed") finish(connection);
+        else if (["closed", "disconnected"].includes(pc.connectionState)) finish(done);
       };
       channel = pc.createDataChannel("oai-events");
       channel.onclose = () => finish(done);
@@ -108,28 +119,43 @@ export function mountAva(root, base = "") {
         if (type === "session.closed") finish(done);
         if (type === "error") finish(unavailable);
       };
-      await pc.setLocalDescription(await pc.createOffer());
-      if (pc.iceGatheringState !== "complete") {
-        await new Promise(resolve => {
-          pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === "complete") resolve(); };
-          abort.signal.addEventListener("abort", resolve, { once: true });
-        });
-      }
+      const offer = await pc.createOffer();
       if (stopped) return;
-      const body = JSON.stringify({ token, sdp: pc.localDescription.sdp });
+      // Install both completion signals before gathering can begin. Never send a
+      // partial offer on a timeout, or start after the visitor closes the panel.
+      const gathered = new Promise(resolve => {
+        pc.onicecandidate = event => { if (event.candidate === null) resolve(); };
+        pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === "complete") resolve(); };
+        abort.signal.addEventListener("abort", resolve, { once: true });
+      });
+      await pc.setLocalDescription(offer);
+      if (pc.iceGatheringState !== "complete") await gathered;
+      if (stopped) return;
+      if (mic.readyState === "ended") return finish(micProblem);
+      const local = pc.localDescription?.sdp;
+      const mediaLines = local?.split(/\r?\n/).filter(line => line.startsWith("m=")) ?? [];
+      if (!local?.startsWith("v=0\r\n") || local.length > 60000 || mediaLines.length !== 2 ||
+          !mediaLines.some(line => line.startsWith("m=audio ")) ||
+          !mediaLines.some(line => line.startsWith("m=application "))) return finish(audioSetup);
+      const body = JSON.stringify({ token, sdp: local });
       const headers = { "Content-Type": "application/json" };
       if (aws) {
         // Lambda URL origin access control signs the exact payload delivered by CloudFront.
         const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
         headers["x-amz-content-sha256"] = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
       }
+      if (stopped) return;
+      if (mic.readyState === "ended") return finish(micProblem);
+      problem = connection;
+      say("Connecting to Ava…");
       const response = await fetch(base + "/start", {
         method: "POST", headers, signal: abort.signal,
         credentials: aws ? "same-origin" : "omit", body,
       });
-      if (!response.ok) return finish(await refusal(response));
+      if (response.status !== 200) return finish(response.status === 202 ? browserCheck : await refusal(response));
       const { ms, sdp } = await response.json();
       if (stopped) return;
+      if (!Number.isFinite(ms) || ms <= 0 || ms > 60000 || typeof sdp !== "string" || !sdp) return finish(connection);
       clearTimeout(timeout);
       const expires = Date.now() + ms;
       timeout = setTimeout(() => finish(done), ms);
@@ -138,14 +164,15 @@ export function mountAva(root, base = "") {
       }, 250);
       await pc.setRemoteDescription({ type: "answer", sdp });
     } catch (error) {
-      finish(error.name === "NotAllowedError" ? "Microphone access is off." : unavailable);
+      finish(problem === micProblem && error?.name === "NotAllowedError" ? "Microphone access is off." : problem);
     }
   }
   start.onclick = call;
   async function prepare() {
     if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) return finish("Use a browser with voice calling.");
-    timeout = setTimeout(() => finish(unavailable), 15000);
+    timeout = setTimeout(() => finish(problem), 15000);
     if (aws) {
+      say("Checking this browser…");
       const frame = document.createElement("iframe");
       frame.hidden = true;
       frame.title = "Browser check";
@@ -167,8 +194,10 @@ export function mountAva(root, base = "") {
       if (stopped) return;
       // Check capacity before offering microphone access. Discard this short-lived
       // ticket and get a fresh one after permission, when the visitor is ready.
+      problem = unavailable;
+      say("Checking availability…");
       const probe = await fetch(base + "/available", { signal: abort.signal, credentials: "same-origin" });
-      if (probe.status !== 200) return finish(await refusal(probe));
+      if (probe.status !== 200) return finish(probe.status === 202 ? browserCheck : await refusal(probe));
       if (!(await probe.json()).ticket || stopped) return finish(unavailable);
       clearTimeout(timeout);
       start.disabled = false;
@@ -191,7 +220,7 @@ export function mountAva(root, base = "") {
         "error-callback"() { if (!media && !end.hidden) return; if (!start.hidden) finish("Browser check failed. Please reload."); },
     });
   }
-  prepare().catch(() => finish(unavailable));
+  prepare().catch(() => finish(problem));
   return () => finish(done);
 }
 

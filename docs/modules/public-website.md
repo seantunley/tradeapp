@@ -10,6 +10,12 @@ Opening the [voice panel](../../infrastructure/ava-demo/demo.js) checks availabi
 
 To verify without spending a start, simulate a 429 response with `{"dailyLimit":true}` from `/ava/available`. Confirm the panel gives the South African reset time without opening a microphone prompt. Repeat with a successful initial check and a refusal after permission. Confirm that the browser releases the audio track and the visitor can close the dialog without leaving the page.
 
+## When the browser cannot connect
+
+The [live preview](ava-voice-demo.md#browser-audio-diagnostics) distinguishes the browser check, microphone permission, audio setup and connecting to Ava. If the browser check fails, reload the page. For a microphone problem, check permission and close other calls. For an audio setup problem, try a different browser or network. The recorded example remains available throughout.
+
+Verify that closing the panel during setup releases the microphone and that a late completion event cannot start a call. A failed connection after pressing Start can still count against the daily allowance. The page never submits another start automatically.
+
 ## What it is
 
 The recorded-only homepage serves static files without a database or tracking cookies. [The build](../../website/build.mjs) uses Node 22.18 or newer and nothing from npm.
