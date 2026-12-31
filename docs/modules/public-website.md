@@ -67,7 +67,7 @@ It follows one trade, in the order a dealer lives it: the problem, what it costs
 
 The page scrolls normally. Mobile uses shorter messages and a closer crop of the cover list. With reduced motion the result appears immediately. Without scripts visitors can still read the original example and follow the links.
 
-`MONTHLY` in `website/build.mjs` is the only place the subscription price is written. The owner gave it for the website on 30 December 2026. The rule that the app shows no prices outside billing hasn't changed.
+`MONTHLY` in `website/build.mjs` is the only place the subscription price is written. The owner confirmed the monthly price applies per dealership and includes VAT. The home page, cover guide, discovery text and structured price data use the same terms. The rule that the app shows no prices outside billing hasn't changed.
 
 **Voice.** The microphone button uses the browser's own speech recognition, and only after the visitor taps it and allows the microphone. The browser maker may process the sound on its servers; TradeApp receives nothing. The page and the Cookies page say so. Where a browser has no speech recognition, the button is hidden and typing remains. If the microphone is blocked, missing or hears nothing, the page says which.
 
@@ -150,7 +150,6 @@ Run `node website/check.mjs` and `node website/serve.mjs`. Repeat these checks a
 
 - No deployment is set up from this branch. The interim one belongs to #1628.
 - Besides `/login` and `/register`, old links to app pages at tradeapp.co.za will need redirects to the app's new address. Which ones is not worked out yet.
-- Whether the monthly price includes VAT, and whether it is per dealership, isn't stated on the page. The owner has to confirm it.
 - The site is in English only.
 
 ## Revision history

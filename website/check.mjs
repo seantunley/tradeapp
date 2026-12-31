@@ -30,6 +30,11 @@ for (const path of ["/", "/features/"]) {
 }
 const home = pages.get("/") ?? "";
 if (!home.includes("2.4 L diesel") || !home.includes("Rear-wheel drive")) say("/", "Hilux spec differs from car screen");
+for (const path of ["/", "/what-is-cover/", "/llms.txt"]) {
+  const text = (pages.get(path) ?? await readFile(join(dist, path), "utf8")).replace(/<[^>]+>/g, "");
+  if (!text.includes("a month per dealership, VAT included.")) say(path, "missing VAT or dealership price basis");
+}
+if (!home.includes('"valueAddedTaxIncluded":true')) say("/", "structured price must include VAT");
 if (home.includes("Accept highest")) say("/", "every responding dealer must be selectable");
 const ids = new Map([...pages].map(([path, html]) => [path, all(html, /\sid="([^"]+)"/g)]));
 
