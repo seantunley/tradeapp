@@ -60,6 +60,8 @@ The [Security NOC audit panel](../modules/security-noc.md#audit-integrity-1144) 
 
 When independent storage is configured, the [health panel](../../mobile/src/features/governance/HealthPanel.tsx) explains the difference between **Verify now** and the scheduled comparison, including while the first comparison is pending. The manual result appears immediately. A local success cannot clear an incomplete or failed comparison. A local failure still updates the badge.
 
+For each verification the process records the last seal it already knows before the first read fixes the database snapshot (#1663). A later commit can advance the process while verification reads the earlier snapshot. The next check must include the newer observation. Finishing the earlier check cannot move the remembered seal backwards. A missing or conflicting earlier observation still fails the check. The finding remains available for investigation.
+
 ### Audit scan evidence (14 December 2026, #926)
 
 For after-hours findings, [the scanner](../../backend/core/log_scans.py) keeps the work window, daily count, first and last times and a sample of methods and paths. The shared wall receives area labels from a fixed vocabulary and process-specific aliases. Original actions remain in the restricted findings register. Replay omits evidence that changed after the opening event. The list of known errors (`log_scan_known_errors`) stores each error's signature. New signatures leave out the whole VIN, not only its digits (#1575); the log line itself still quotes it, for admins only.
