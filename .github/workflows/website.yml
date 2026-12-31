@@ -15,6 +15,9 @@ on:
       - 'mobile/public/icons/**'
       - 'backend/pdf_valuation/terms.py'
       - 'backend/routes/outside_fonts/**'
+      - 'backend/routes/inspection.py'
+      - 'backend/services/inspection_languages.py'
+      - 'infrastructure/ava-demo/**'
 permissions:
   contents: read
 jobs:
@@ -29,6 +32,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22.18'
+      - name: Verify the voice preview still bundles from the inspection sources
+        run: python3 infrastructure/ava-demo/bundle.py > /dev/null
       - run: node website/check.mjs
       - run: node website/build.mjs --aws-interim
       - run: node infrastructure/website-aws/check.mjs

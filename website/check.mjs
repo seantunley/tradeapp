@@ -25,6 +25,12 @@ const files = (await readdir(dist, { recursive: true, withFileTypes: true })).fi
   .map(entry => "/" + relative(dist, join(entry.parentPath, entry.name)).replaceAll("\\", "/"));
 const pages = new Map();
 for (const file of files.filter(name => extname(name) === ".html")) pages.set(file.replace(/index\.html$/, ""), await readFile(join(dist, file), "utf8"));
+for (const path of ["/", "/features/"]) {
+  if (!pages.get(path)?.includes("Trust Report is billed once per car")) say(path, "missing Trust Report fee");
+}
+const home = pages.get("/") ?? "";
+if (!home.includes("2.4 L diesel") || !home.includes("Rear-wheel drive")) say("/", "Hilux spec differs from car screen");
+if (home.includes("Accept highest")) say("/", "every responding dealer must be selectable");
 const ids = new Map([...pages].map(([path, html]) => [path, all(html, /\sid="([^"]+)"/g)]));
 
 const legal = ["/privacy/", "/terms/", "/trust-report-terms/", "/cookies/", "/access-to-information/"];
