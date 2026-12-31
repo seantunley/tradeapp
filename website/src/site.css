@@ -115,6 +115,7 @@ p, li, dd { text-wrap: pretty; }
 .why .words p { max-width: none; }
 @media (min-aspect-ratio: 2/1) and (min-width: 901px) {
   .hilux { --w: max(105vw, 280svh); top: calc(50% - var(--w) * .30); }
+  .hilux { mask-image: linear-gradient(to right, transparent, #000 14%); }
   .hilux img { mask-image: linear-gradient(transparent, #000 20%, #000 70%, transparent 99%); }
 }
 .strip { position: relative; z-index: 2; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr) auto; align-items: center; gap: 12px clamp(28px, 4vw, 80px); min-height: 124px; padding: 16px var(--pad); background: var(--void); }
@@ -389,9 +390,9 @@ details > p, details > ol { max-width: 60ch; padding-bottom: 22px; color: var(--
 }
 
 /* Trading desk and feature guide */
-.floor, .capabilities { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 8vw; align-items: center; padding: var(--gap) var(--pad); color: var(--fg); background: var(--bg); }
-.floor > div:first-child p, .capabilities > div:first-child p { max-width: 42ch; margin: 20px 0; color: var(--soft); font-size: 1.125rem; }
-.floor a, .capabilities a { font-weight: 600; }
+.floor { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 8vw; align-items: center; padding: var(--gap) var(--pad); color: var(--fg); background: var(--bg); }
+.floor > div:first-child p { max-width: 42ch; margin: 20px 0; color: var(--soft); font-size: 1.125rem; }
+.floor a { font-weight: 600; }
 .board { padding: clamp(18px, 3vw, 46px); background: var(--bg); color: var(--fg); border-radius: 22px; box-shadow: 0 26px 54px -16px #211b1450; }
 .board-title, .board li { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .board-title span, .stock small { color: var(--soft); font-size: .8125rem; }
@@ -403,16 +404,20 @@ details > p, details > ol { max-width: 60ch; padding-bottom: 22px; color: var(--
 .board h4 { margin: 28px 0 12px; }
 .board li.pending { color: #abb1bc; border-bottom-style: dashed; font-size: .9375rem; }
 .board li { padding: 12px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
-.board li:first-child { color: var(--green); background: #143327; margin-inline: -12px; padding-inline: 12px; border-radius: 8px; animation: lit 1s var(--ease); }
-.board li b { margin-left: auto; }
+.board li.chosen { color: var(--green); background: #143327; margin-inline: -12px; padding-inline: 12px; border-radius: 8px; animation: lit 1s var(--ease); }
+.board li b { margin-left: auto; white-space: nowrap; }
+.board li button { padding: 6px 12px; min-height: 44px; color: var(--green); background: var(--on-green); border: 1px solid var(--green); border-radius: 8px; cursor: pointer; font-weight: 600; }
+.board li button:hover { background: var(--green); color: var(--on-green); }
+@media (max-width: 480px) {
+  .board li:has(button) { display: grid; grid-template-columns: 1fr auto; }
+  .board li:has(button)::before { display: none; }
+  .board li:has(button) b { margin-left: 0; }
+  .board li button { grid-area: 1 / 2 / 3; }
+}
 .board li::before { content: ""; height: 8px; width: 8px; border-radius: 50%; background: var(--green); }
 .board li.pending::before { border: 1px solid var(--edge); background: none; }
-.board li:first-child::before { background: none; width: 9px; height: 14px; border: solid var(--green); border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); border-radius: 0; }
+.board li.chosen::before { background: none; width: 9px; height: 14px; border: solid var(--green); border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); border-radius: 0; }
 .board p { margin-block: 16px; font-size: .9375rem; color: var(--soft); }
-.capabilities { align-items: start; }
-.capabilities details p { padding-bottom: 20px; color: var(--soft); }
-.capabilities details a { display: block; color: var(--green); margin-top: 10px; }
-.capabilities summary { font-size: 1.25rem; }
 .place a { margin-top: 26px; }
 .big-number [data-down].positive, .recon [data-net] { color: var(--green); }
 .menu { max-height: calc(100dvh - var(--bar)); overflow-y: auto; }
@@ -425,7 +430,7 @@ details > p, details > ol { max-width: 60ch; padding-bottom: 22px; color: var(--
   .burger { display: block; }
 }
 @media (max-width: 1099px) {
-  .floor, .capabilities { grid-template-columns: minmax(0, 1fr); gap: 36px; }
+  .floor { grid-template-columns: minmax(0, 1fr); gap: 36px; }
   .hero .btn.big { padding-inline: 15px; font-size: 1rem; }
   .strip .actions { grid-column: 1 / -1; }
   .why { min-height: 0; gap: 22px 0; padding-top: 44px; background: var(--slate); }

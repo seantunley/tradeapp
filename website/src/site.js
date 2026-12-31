@@ -135,7 +135,7 @@ if (board) {
     ["2021 Volkswagen Polo", [201000, 197500, 206000, 202000]],
   ].map(([name, bids]) => ({ name, bids, count: 2, sold: false }));
   const buttons = $$(".stock button", board);
-  const next = $("[data-next]", board), close = $("[data-close]", board);
+  const next = $("[data-next]", board);
   let active = 0;
   const render = () => {
     const car = cars[active];
@@ -145,15 +145,28 @@ if (board) {
     $("ol", board).replaceChildren(...offers.map(({ amount, dealer }) => {
       const row = document.createElement("li");
       if (!amount) row.className = "pending";
+      if (car.sold === dealer) row.className = "chosen";
       const price = amount ? rand(amount) : car.sold ? "Closed" : "Awaiting price";
-      row.append(dealer, Object.assign(document.createElement("b"), { textContent: price }));
+      row.append(Object.assign(document.createElement("span"), { textContent: dealer }),
+        Object.assign(document.createElement("b"), { textContent: price }));
+      if (amount && !car.sold) {
+        const sell = document.createElement("button");
+        sell.type = "button";
+        sell.textContent = "Sell to";
+        sell.setAttribute("aria-label", "Sell to " + dealer + " for " + price);
+        sell.addEventListener("click", () => {
+          car.sold = dealer;
+          render();
+          next.focus();
+        });
+        row.append(sell);
+      }
       return row;
     }));
-    $("[data-status]", board).textContent = (car.sold ? "Sold to " : "Highest cover from ") + offers[0].dealer + ".";
+    $("[data-status]", board).textContent = car.sold ? `Sold to ${car.sold}.` : `Highest cover from ${offers[0].dealer}.`;
     buttons.forEach((button, i) => button.setAttribute("aria-pressed", i === active));
     $("small", buttons[active]).textContent = car.sold ? "Sold" : "Open";
     next.textContent = car.sold || car.count === car.bids.length ? "Start again" : "Next cover";
-    close.disabled = car.sold;
   };
   buttons.forEach((button, i) => button.addEventListener("click", () => { active = i; render(); }));
   next.addEventListener("click", () => {
@@ -162,7 +175,6 @@ if (board) {
     car.sold = false;
     render();
   });
-  close.addEventListener("click", () => { cars[active].sold = true; render(); next.focus(); });
   $(".stock", board).hidden = $(".actions", board).hidden = false;
   render();
 }
