@@ -86,16 +86,16 @@ REPORT_CATALOG = {
     # data is complementary (Outvin has readable model names & richer
     # metadata; Bimmervin/mbtools have specialist SA-code libraries).
     # The DISPLAY NAME is not static — the frontend rewrites it to
-    # "<Make> Factory Options" per-submission (e.g. "Volkswagen Factory
+    # "<Make> Factory Options" per-submission (e.g. "Toyota Factory
     # Options"). Keep this catalog name generic as a defensive fallback
     # for any UI that doesn't know the rewrite trick.
     "outvin_spec": {
         "name": "Factory Options",
         "supported_makes": [
             "Mercedes-Benz", "BMW", "Mini", "MINI", "Lexus", "Toyota",
-            "Volvo", "Opel", "Audi", "Volkswagen", "VW", "Skoda", "Renault",
+            "Volvo", "Opel", "Renault",
             "Dacia", "Lancia", "Land Rover", "LAND ROVER", "Range Rover",
-            "Jaguar", "Seat", "Polestar", "Peugeot", "Nissan", "Citroen",
+            "Jaguar", "Polestar", "Peugeot", "Nissan", "Citroen",
             "Kia", "Hyundai", "Mazda", "DS", "Ford", "Chrysler", "Dodge",
             "Jeep", "Fiat", "Alfa", "Alfa Romeo", "Smart", "Chevrolet",
             "GMC", "Cadillac", "Buick", "Hummer", "Tesla",

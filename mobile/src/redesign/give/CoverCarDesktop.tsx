@@ -8,6 +8,7 @@ import { km, reconRand } from "../format";
 import { body } from "../fonts";
 import { ReconSection, reconSections } from "../ReconSections";
 import { C, CONTROL } from "../tokens";
+import { PoliceVin } from "../PoliceVin";
 import { TrustReportButton } from "../TrustReportButton";
 import { VehicleDetailHeader } from "../VehicleDetailHeader";
 import { Btn, Tag } from "../ui";
@@ -138,6 +139,7 @@ export function CoverCarDesktop({ d, now, market, onBack, fromDesk, onReport, on
           { label: "Registration", value: sub.license_number, code: true },
           { label: "Engine no.", value: sub.engine_number, code: true },
         ]} />
+        <PoliceVin vin={sub.vin} style={{ paddingVertical: 12 }} />
         <MileageForAge brief sub={sub} now={now} />
       </Card>
       <Card title="Live listings" testID="cover-live-listings"><ListingLines sites={market} onOpen={onListings} /></Card>

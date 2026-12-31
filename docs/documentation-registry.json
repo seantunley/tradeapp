@@ -184,7 +184,9 @@
       "doc": "docs/architecture/advertising-architecture.md",
       "globs": [
         "backend/core/ad_images.py",
+        "backend/core/ad_campaigns.py",
         "backend/routes/ads.py",
+        "mobile/src/features/advertising/**",
         "mobile/src/components/AdminAdvertisingScreen.tsx"
       ]
     },
@@ -487,6 +489,7 @@
       "id": "frontend-architecture",
       "doc": "docs/architecture/frontend-architecture.md",
       "globs": [
+        "mobile/src/redesign/PoliceVin.tsx",
         "backend/core/condition_covers.py",
         "backend/core/cover_activity.py",
         "backend/core/cover_versions.py",
@@ -1225,6 +1228,7 @@
       "globs": [
         "backend/routes/inspection.py",
         "backend/services/inspection_languages.py",
+        "backend/services/inspection_preferences.py",
         "backend/services/inspection_words.gz",
         "backend/services/inspection_words.LICENSE",
         "backend/scripts/build_inspection_words.py",

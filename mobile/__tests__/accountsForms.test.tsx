@@ -95,3 +95,17 @@ test("after a failed read, saving clears none of the boxes it left blank", async
   await fireEvent.press(screen.getByTestId("edit-dealership-submit"));
   expect(saved()).toEqual([{ name: "A Motors Sandton" }]);
 });
+
+test("Edit person sends nothing about the dealership and says where that is changed (#1612)", async () => {
+  const Screen = require("@/src/features/admin-users/AdminUsersScreen").default;
+  await render(<Screen />);
+  await fireEvent.press(await screen.findByTestId("access-d1"));
+  await screen.findByText("Buyer");
+  await fireEvent.press(screen.getByTestId("person-edit"));
+  expect(screen.queryByText("Company name")).toBeNull();
+  expect(screen.getByText(/choose Edit dealership details/)).toBeTruthy();
+  await fireEvent.press(screen.getByTestId("edit-dealer-save"));
+  await wait();
+  // The boxes are blank here (this file mocks the focus event that fills them): which fields go is the point.
+  expect(Object.keys(saved()[0]).sort()).toEqual(["email", "first_name", "job_title", "last_name", "phone"]);
+});

@@ -12,9 +12,11 @@ from core.config import logger
 from core.db import db
 from core.media_execution import reports as report_pool
 from core.pdf_support import _fmt_zar
+from core.vin import police_vin
 from models.submission import area_word
 from .theme import (
-    BLOCK_GAP, CONTENT_W_MM, HALF_W_MM, MUTED, PAPER, esc, fmt_date, kv_table, section, side_by_side, val_style, value_cell,
+    BLOCK_GAP, CONTENT_W_MM, HALF_W_MM, MUTED, PAPER, WARNING_BG, WARNING_TEXT, esc, fmt_date, kv_table, section, side_by_side,
+    val_style, value_cell,
 )
 from .context import PdfContext
 from .images import as_rlimage
@@ -24,6 +26,18 @@ from .service import recon_total
 PHOTO_KEYS = ["front_quarter", "front", "driver_side", "passenger_side", "rear", "interior"]
 PHOTOS_PER_ROW = 3
 PHOTO_GAP_MM = 3.0
+
+
+def vin_cell(vin) -> Paragraph:
+    """The VIN; under one the police assigned, the badge and note the app shows (redesign/PoliceVin.tsx, #1632)."""
+    if not police_vin(vin):
+        return value_cell(vin, mono=True)
+    return Paragraph(
+        f'<font name="Courier">{esc(vin)}</font><br/>'
+        f'<font name="Helvetica-Bold" size="7.5" color="{"#" + WARNING_TEXT.hexval()[2:]}" '
+        f'backColor="{"#" + WARNING_BG.hexval()[2:]}">&nbsp;Police Assigned VIN&nbsp;</font><br/>'
+        f'<font size="7" color="{MUTED_HEX}">The police gave this car a new VIN. Reports on it may not show history '
+        'recorded under its original VIN.</font>', val_style)
 
 
 async def add_photos(ctx: PdfContext) -> None:
@@ -100,7 +114,7 @@ async def add_vehicle(ctx: PdfContext) -> None:
         ["Transmission", sub.get("transmission")],
         ["Fuel type", sub.get("fuel_type")],
         ["Colour", sub.get("colour")],
-        ["VIN", value_cell(sub.get("vin"), mono=True)],
+        ["VIN", vin_cell(sub.get("vin"))],
         ["Engine number", value_cell(sub.get("engine_number"), mono=True)],
     ])
     if ctx.cover_agent:

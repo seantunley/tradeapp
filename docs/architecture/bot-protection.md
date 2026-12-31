@@ -276,6 +276,14 @@ Sign-in still does each step in the same order: the human check, the reservation
 
 Refusal messages from sign-in spell the brand "TradeApp". Limits, challenges and their order are unchanged.
 
+## Links made by an admin (#1611)
+
+An admin can send a regional manager's invitation again. That link counts towards the same three links an address may get in an hour as forgot password, and the admin is told when the limit is reached. The caller is signed in and has just used a passkey or code, so there is no browser challenge. The limits on `POST /api/auth/forgot-password` itself are unchanged.
+
+## Changing an admin's own details (#1610)
+
+`PATCH /api/auth/me` now saves an admin's own name and mobile number. It needs a signed-in admin, changes nothing used to sign in and has no limit of its own. Everyone else still gets 403.
+
 ## Revision history
 
 | Date | Change |

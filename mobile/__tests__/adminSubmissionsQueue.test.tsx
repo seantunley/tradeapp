@@ -65,6 +65,9 @@ describe("queue model", () => {
     expect(attentionTasks(null, { ...NONE, attention: 4 }).map((t) => [t.key, t.count, t.tab])).toEqual([["attention", 4, "attention"]]);
     expect(attentionTasks({ no_value: 0, check: 2 }, { ...NONE, no_outcome: 7 }).map((t) => [t.key, t.count, t.tab]))
       .toEqual([["check", 2, "attention"], ["no_outcome", 7, "no_outcome"]]);
+    // The car page offers one button, with no choice of VIN or M&M code (#1614).
+    expect(attentionTasks({ no_value: 1, check: 0 }, NONE)[0].detail)
+      .toBe("TransUnion has no current trade value for the car. Open the car and press Look up again.");
   });
 });
 

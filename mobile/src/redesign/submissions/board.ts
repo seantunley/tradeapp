@@ -10,13 +10,11 @@ export type Row = Record<string, any>;
 type StatusFilter = "all" | SubmissionStatus;
 export type Filter = StatusFilter | "check";
 
-/** My Valuations is the cars still in progress: one with Deal done or No deal recorded moves to Valuation History
- *  (#1093, #1536). */
+/** My Valuations opens on the cars still in progress (#1093). Deal done and No deal are a choice away (owner, 29 Dec
+ *  2026, #1606) until the car is archived; Valuation History keeps every finished car (#1536). */
 export const DEFAULT_FILTER: Filter = "progress";
 
-export const FILTERS: { key: StatusFilter; label: string }[] = [
-  { key: "progress", label: SUBMISSION_STATUS.progress.label },
-];
+export const FILTERS = (Object.keys(SUBMISSION_STATUS) as SubmissionStatus[]).map(key => ({ key, label: SUBMISSION_STATUS[key].label }));
 
 export function feedStatus(c: Card, now: number): { label: string; date?: string } {
   if (c.feedAt != null) return { label: feedCountdown(new Date(c.feedAt).toISOString(), now).replace(/ open for covers$/, "") };

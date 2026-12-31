@@ -30,6 +30,7 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers, choi
   const [groups, setGroups] = useState<Group[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
+  const [renaming, setRenaming] = useState<{ id: string; name: string }>();
   const [picked, setPicked] = useState<string[]>([]);
   const [managerQuery, setManagerQuery] = useState<Record<string, string>>({});
 
@@ -42,6 +43,7 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers, choi
   const dismiss = () => {
     preview?.abort();
     setPending(undefined);
+    setRenaming(undefined);
     setBusy(false);
     setBilling([]);
     onClose();
@@ -144,12 +146,25 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers, choi
                 && !g.managers.some((m) => m.id === d.id)).slice(0, 5);
               return (
                 <View key={g.id} style={s.group} testID={`group-${g.id}`}>
-                  <View style={s.head}>
-                    <Text style={s.groupName}>{g.name}</Text>
+                  {renaming?.id === g.id ? <View style={s.head}>
+                    <TextInput value={renaming.name} onChangeText={(t) => setRenaming({ id: g.id, name: t })} autoFocus maxLength={120}
+                      accessibilityLabel="Group name" style={[s.input, { flex: 1 }]} testID={`group-${g.id}-name`} />
+                    <Pressable accessibilityRole="button" onPress={() => setRenaming(undefined)}><Text style={s.link}>Cancel</Text></Pressable>
+                    <Pressable accessibilityRole="button" testID={`group-${g.id}-rename-save`} disabled={!renaming.name.trim()} onPress={() => run(async () => {
+                      const done = await apiFetch(`/api/admin/dealer-groups/${g.id}`, { method: "PATCH", body: JSON.stringify({ name: renaming.name.trim() }) });
+                      setRenaming(undefined);
+                      return done;
+                    })}><Text style={s.link}>Save</Text></Pressable>
+                  </View> : <View style={s.head}>
+                    <Text style={[s.groupName, { flex: 1 }]}>{g.name}</Text>
+                    <Pressable accessibilityRole="button" accessibilityLabel={"Rename " + g.name} testID={`group-${g.id}-rename`}
+                      onPress={() => setRenaming({ id: g.id, name: g.name })}>
+                      <Text style={s.link}>Rename</Text>
+                    </Pressable>
                     <Pressable disabled={busy} onPress={() => review(g)}>
                       <Text style={s.danger}>Delete group</Text>
                     </Pressable>
-                  </View>
+                  </View>}
                   {dealershipChips(g.dealership_ids, (id) => g.dealership_ids.includes(id) ? review(g, id) : run(() => apiFetch(`/api/admin/dealer-groups/${g.id}`, {
                     method: "PATCH", body: JSON.stringify({ dealership_ids: toggle(g.dealership_ids, id) }),
                   })), `group-${g.id}-dealership`)}

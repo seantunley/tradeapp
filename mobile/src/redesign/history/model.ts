@@ -4,7 +4,7 @@
  */
 import { parseTime, sastDay, sastMonth } from "@/src/utils/sast";
 import { CHECK_SUBMISSION, needsSubmissionCheck, submissionStatusOf, SUBMISSION_STATUS } from "../carStatus";
-import { titleOf } from "../vehicle/model";
+import { offerOf, titleOf } from "../vehicle/model";
 
 export type Row = Record<string, any>;
 export type Timeframe = "this" | "last" | "3m" | "year" | "all";
@@ -113,10 +113,10 @@ export const cell = (v: unknown) => {
 
 /** The rows on screen as CSV: plain numbers and ISO dates so a spreadsheet reads them. */
 export function toCsv(shown: { raw: Row; status: Status }[]) {
-  const head = ["Reference", "Vehicle", "VIN", "Mileage (km)", "Submitted", "Closed", "Valuation (R)", "Highest cover (R)", "Status"];
+  const head = ["Reference", "Vehicle", "VIN", "Mileage (km)", "Submitted", "Closed", "My offer (R)", "Highest cover (R)", "Status"];
   const lines = shown.map(({ raw: s, status }) => [
     s.reference, titleOf(s), s.vin, s.mileage, sastDay(s.created_at), closedAt(s) ? sastDay(closedAt(s)) : "", // the SAST date (#671)
-    s.status === "priced" ? s.price : "", s.highest_cover_zar ?? "", status,
+    offerOf(s) ?? "", s.highest_cover_zar ?? "", status,
   ].map(cell).join(","));
   return [head.join(","), ...lines].join("\n");
 }

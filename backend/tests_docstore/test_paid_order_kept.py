@@ -39,7 +39,7 @@ def _supplier(monkeypatch, calls: list, fail=None):
 
 async def _car(db, sub_id: str):
     await db.submissions.insert_one({"id": sub_id, "dealership_id": "DA", "dealer_id": "ua", "status": "priced",
-                                     "vin": VIN, "make_name": "VW", "license_plate": "CA123456", "created_at": RECENT})
+                                     "vin": VIN, "make_name": "Toyota", "license_plate": "CA123456", "created_at": RECENT})
 
 
 async def _report(db, sub_id: str) -> dict:

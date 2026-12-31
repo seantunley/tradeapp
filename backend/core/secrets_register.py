@@ -292,8 +292,7 @@ ENTRIES: tuple = (
            "Sends SMS: notifications, and the scan link from Get cover.",
            ("cockpit", "railway"),
            "Create a new API token in BulkSMS, install its id and secret in Cockpit > Notifications, check the "
-           "connection, then delete the old token. The scan-link SMS still reads the Railway variables, so replace "
-           "those too.",
+           "connection, then delete the old token.",
            variables=("BULKSMS_TOKEN_ID", "BULKSMS_TOKEN_SECRET"), sealed=("notifications:bulksms",),
            provider="BulkSMS"),
     _entry("outside-confirmation", "messages", "Outside purchase confirmation key",

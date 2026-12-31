@@ -2,7 +2,7 @@
 
 The marketing site for tradeapp.co.za (#1617). It shows dealers what a bad trade-in costs them and how to compare covers before committing, and gets them to request access. It also links to sign-in, support and the legal pages. It is separate from the app.
 
-**Status, 30 December 2026:** built and checked on a local server. The original #1621 preview has a temporary copy on here.now for viewing, which expires on 6 January 2027 and is hidden from search engines. That host doesn't apply our `_headers`. There is no real deployment: tradeapp.co.za still serves the live app, and no build may replace it without the owner's word.
+**Status, 31 December 2026.** The owner approved the switch to the public interim website in #1628. The AWS build in #1652 links to development sign-in and onboarding. The old temporary preview is restricted to its owner.
 
 ## What it is
 
@@ -61,17 +61,18 @@ It follows one trade, in the order a dealer lives it: the problem, what it costs
 3. **Get cover** (`#get-cover`). The same four prices appear in the app screenshot. A positive overpayment is converted to whole months of subscription cost, rounded down.
 4. **Trading desk** (`#trading-desk`). Each example car retains its own replies and sale status until reload. The visitor can reveal another price, choose any responding dealer with Sell to, or restart. The chosen dealer is highlighted even if a different dealer offered more.
 5. **TradeApp Trust Report** (`#trust-report`). The fictional rear-wheel-drive 2.4 L Hilux matches the car screen and reuses the opening photograph. The Trust Report has a [once-per-car fee](../../backend/billing/items.py) in addition to any separately ordered reports. Native disclosure controls show factory spec first and let the visitor expand ownership history and tyre and recall guidance together. There is no VIN lookup, report order or PDF generation on the website. The [report section rules](../../backend/core/trust_sections.py) distinguish existing photos and condition from optional reports. The [factory options](../../backend/pdf_valuation/factory_options.py) and [recall guidance](../../backend/pdf_valuation/market.py) explain what can be shown. The visitor should check recall status with the manufacturer using the VIN.
-6. **Ava** (`#ava`). The recording, sample phrases, text entry, panel picker and drawing work on small and large screens. The page recognises a limited vocabulary in English, Afrikaans and isiZulu. The repair estimate comes off a fixed R 467 000 example cover, independently of the visitor’s opening offer.
+6. **Ava** (`#ava`). The recording, sample phrases, text entry, panel picker and drawing work on small and large screens. The page recognises a limited vocabulary in English, Afrikaans and isiZulu. The practice input distinguishes damage counts from prices, handles negative descriptions such as “no scratches” and reports a missing or blocked microphone or silence. The repair estimate comes off a fixed R 467 000 example cover, independently of the visitor’s opening offer.
 7. **Give cover** (`#give-cover`). The Swift slider compares the visitor’s price to TransUnion trade and retail. The full feature list lives on the Features page.
 8. **Price** (`#price`). The comparison shows the difference between hypothetical monthly overpayments and the subscription. Vehicle reports are separate. Booking a demo opens a prefilled WhatsApp message for the visitor to send. No booking is created on the site.
 
+
 The page scrolls normally. Mobile uses shorter messages and a closer crop of the cover list. With reduced motion the result appears immediately. Without scripts visitors can still read the original example and follow the links.
 
-`MONTHLY` in `website/build.mjs` is the only place the subscription price is written. The owner gave it for the website on 30 December 2026. The rule that the app shows no prices outside billing hasn't changed.
+`MONTHLY` in `website/build.mjs` is the only place the subscription price is written. The owner confirmed the monthly price applies per dealership and includes VAT. The home page, cover guide, discovery text and structured price data use the same terms. The rule that the app shows no prices outside billing hasn't changed.
 
 **Live voice preview.** `node website/build.mjs --ava-demo` adds the [voice controls](../../website/src/ava-live.html) to a native dialog in Meet Ava. Opening the dialog stops the recorded sample and practice dictation and loads the [development call](ava-voice-demo.md) in this page. The browser check runs before Start. Calls last up to 60 seconds including connection setup. Starting requires microphone access. Say “Hi” after the ready signal. Closing releases the microphone and returns focus to the trigger. The local practice form and scroll position remain in place. Production and default builds omit the dialog, call styles and voice client. This trial targets the paired temporary host only. The standard site's restrictive headers remain unchanged.
 
-**Local practice.** The microphone button uses the browser's own speech recognition, and only after the visitor taps it and allows the microphone. The browser maker may process the sound on its servers; TradeApp receives nothing. The page and the Cookies page say so. Where a browser has no speech recognition, the button is hidden and typing remains.
+**Local practice.** The microphone button uses the browser's own speech recognition, and only after the visitor taps it and allows the microphone. The browser maker may process the sound on its servers; TradeApp receives nothing. The page and the Cookies page say so. Where a browser has no speech recognition, the button is hidden and typing remains. If the microphone is blocked, missing or hears nothing, the page says which.
 
 ## The other pages
 
@@ -142,7 +143,7 @@ Run `node website/check.mjs` and `node website/serve.mjs`. Repeat these checks a
 ## Going live
 
 1. The owner and an attorney approve the draft pages, and the missing company details are filled in.
-2. The app gets its own address, because the website takes over tradeapp.co.za.
+2. The app gets its own address, because the website takes over tradeapp.co.za. Until then the interim build sends dealers to the development app.
 3. `APP_URL=<that address> node website/build.mjs --production`, then `website/dist` is uploaded. The build also writes `_redirects`, so that `/login` and `/register` on the old address go to the app.
 4. On Cloudflare: send `www` and `http` to `https://tradeapp.co.za`. Under Security, make sure crawlers used for search and assistants are allowed, and that the managed robots.txt is off, because it would add its own rules to ours.
 5. The owner approves the change of address. To go back, point the address at the app again.
@@ -150,9 +151,8 @@ Run `node website/check.mjs` and `node website/serve.mjs`. Repeat these checks a
 
 ## Known gaps
 
-- No deployment is set up.
+- No deployment is set up from this branch. The interim one belongs to #1628.
 - Besides `/login` and `/register`, old links to app pages at tradeapp.co.za will need redirects to the app's new address. Which ones is not worked out yet.
-- Whether the monthly price includes VAT, and whether it is per dealership, isn't stated on the page. The owner has to confirm it.
 - The site is in English only.
 
 ## Revision history

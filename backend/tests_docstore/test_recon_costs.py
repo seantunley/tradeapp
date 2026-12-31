@@ -238,6 +238,41 @@ def test_evidence_reserves_a_bounded_sample_for_exact_vehicles(monkeypatch):
     run(monkeypatch, scenario)
 
 
+def test_a_deleted_workshop_stays_on_its_invoice_and_can_be_restored(monkeypatch):
+    async def scenario(api, tokens, db):
+        owner, other = auth(tokens["b"]), auth(tokens["a"])
+        await managers(db)
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {
+            "condition_revision": 2, "deal": {"done": True, "sale_price_zar": 300000}, "reconditioning_items": [
+                {"body_panel": "bonnet", "category": "Bodywork", "amount_zar": 950},
+                {"body_panel": "bonnet", "category": "Bodywork", "amount_zar": 500}]}})
+        path = COSTS + "/0"
+        assert (await api.put(path, json=invoice(supplier_id="B"), headers=owner)).status_code == 200
+        assert (await api.delete("/api/suppliers/B", headers=owner)).status_code == 200
+        book = (await api.get(COSTS, headers=owner)).json()
+        assert book["suppliers"] == [] and book["lines"][0]["actual"]["supplier_name"] == "Only B"
+        # Correcting the amount keeps the workshop. A new invoice can't pick one that was deleted.
+        fixed = await api.put(path, json=invoice(revision=1, amount=1100, supplier_id="B"), headers=owner)
+        assert fixed.status_code == 200, fixed.text
+        assert fixed.json()["lines"][0]["actual"]["supplier_name"] == "Only B"
+        assert (await api.put(COSTS + "/1", json=invoice(supplier_id="B"), headers=owner)).status_code == 422
+        assert (await api.get(SUMMARY, headers=owner)).json()["by_supplier"][0]["name"] == "Only B"
+
+        async def names(query="", who=owner):
+            return [s["name"] for s in (await api.get("/api/suppliers" + query, headers=who)).json()["suppliers"]]
+        assert await names() == [] and await names("?deleted=true") == ["Only B"]
+        assert await names("?deleted=true", other) == []
+        restore = "/api/suppliers/B/restore"
+        assert (await api.post(restore, headers=other)).status_code == 403
+        await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": False}})
+        assert (await api.get("/api/suppliers?deleted=true", headers=owner)).status_code == 403
+        assert (await api.post(restore, headers=owner)).status_code == 403
+        await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": True}})
+        assert (await api.post(restore, headers=owner)).json()["supplier"]["name"] == "Only B"
+        assert await names() == ["Only B"] and await names("?deleted=true") == []
+    run(monkeypatch, scenario)
+
+
 def test_actuals_use_server_amounts_and_never_touch_the_cover_or_original_budget(monkeypatch):
     async def scenario(api, tokens, db):
         from routes.recon_costs import evidence

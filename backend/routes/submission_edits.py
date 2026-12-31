@@ -11,12 +11,12 @@ import docstore
 import notifications
 from core import business_events, notify_outbox, outside_sales, tenancy
 from core.vin import VIN_RE, VIN_RULE, typed_vin, vin_unknown
-from core.auth import get_current_user, is_manager
+from core.auth import ASK_MANAGER, get_current_user, is_manager
 from core.cover_view import without_vendor_report
 from core.car_fields import DEAL, TITLE, car_fields
 from core.db import db
 from core.tenancy import owns
-from core.deals import _sanitise_deal_int
+from core.deals import LOADED_BY_MISTAKE, _sanitise_deal_int, compute_bucket
 
 router = APIRouter()
 
@@ -52,10 +52,7 @@ async def update_submission_deal(
     if current.get("role") != "dealer":
         raise HTTPException(403, "Only the submitting dealership can update deal tracking.")
     if not is_manager(current):
-        raise HTTPException(
-            403,
-            "Only managers on this dealership can update the deal tracking. Please ask your admin to enable manager access.",
-        )
+        raise HTTPException(403, f"Only managers can record My Offer or an outcome. {ASK_MANAGER}")
 
     sub = await db.submissions.find_one({"id": sub_id}, car_fields())  # the access check only (#555)
     if not sub:
@@ -246,7 +243,9 @@ async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
 # Deal done: who bought it (one of the car's covers, a dealer outside TradeAPP, or kept for stock) and the agreed
 # price (the sale price). No deal: one of the reasons. Owner's decision, 3 December 2026: these map onto the deal
 # fields above, so the admin deal-outcome stats keep working.
-NO_DEAL_REASONS = ("Kept it for stock", "Sold to a dealer elsewhere", "Covers too low", "Trade-in fell through", "Other")
+# "Loaded by mistake" (owner, 30 December 2026, #1616): the car closes like any other no deal, and no figure counts it.
+NO_DEAL_REASONS = ("Kept it for stock", "Sold to a dealer elsewhere", "Covers too low", "Trade-in fell through",
+                   LOADED_BY_MISTAKE, "Other")
 BUYER_KINDS = ("cover", "outside", "stock")
 
 
@@ -263,6 +262,7 @@ async def _apply_outcome_fields(sub: dict, deal: dict, payload: dict, prev: dict
             cover_id = buyer.get("cover_id") if kind == "cover" else None
             cover = await db.cover_offers.find_one({"id": cover_id, "submission_id": sub_id}, {
                 "_id": 0, "id": 1, "status": 1, "price_zar": 1, "updated_at": 1, "created_at": 1,
+                "closed_reason": 1, "account_removed": 1,
             }) \
                 if kind == "cover" and isinstance(cover_id, str) else None
             if kind == "cover" and not cover:
@@ -274,7 +274,10 @@ async def _apply_outcome_fields(sub: dict, deal: dict, payload: dict, prev: dict
                     raise HTTPException(409, "This car was withdrawn for an edit, so its covers can't be accepted.")
                 # A cover is chosen as the dealer saw it: still open, at the same price (#231). Covers have no timer:
                 # one given while the car was in the live feed can be chosen after it left (#454).
-                if (cover.get("status") or "active") != "active":
+                # A car that closed by itself keeps its covers closed, but its dealer may still record the sale that was
+                # made to one of them (#1616).
+                if (cover.get("status") or "active") != "active" and not (
+                        prev.get("done") is not True and compute_bucket(sub) == "archived" and _settled(cover)):
                     raise HTTPException(409, "That cover has closed. Refresh and choose again.")
                 expected = buyer.get("expected_price_zar")
                 version = cover.get("updated_at") or cover.get("created_at")
@@ -340,6 +343,12 @@ def settled_covers(sub_id: str) -> dict:
                                              {"status": "closed", "closed_reason": {"$in": ["outcome", None]}}]}
 
 
+def _settled(cover: dict) -> bool:
+    """settled_covers for one cover, without those of a removed account: nobody is behind them to sell to."""
+    return not cover.get("account_removed") and (cover.get("status") == "accepted" or (
+        cover.get("status") == "closed" and cover.get("closed_reason") in ("outcome", None)))
+
+
 async def _settle_covers(sub: dict, prev: dict, deal: dict) -> None:
     """Covers follow the outcome. Covers have no timer (#454), so `active` must mean the owner can still act on it:
     - sold to a cover dealer: that cover is accepted and every other open one closed; the winner gets a push
@@ -369,8 +378,14 @@ async def _settle_covers(sub: dict, prev: dict, deal: dict) -> None:
                                       {"$set": {"status": "closed", "closed_reason": "outcome"}})
     if not now or was == now:
         return
-    won = await db.cover_offers.update_one({"id": now, "submission_id": sub_id, "status": {"$in": OPEN_COVER}},
-                                           {"$set": {"status": "accepted"}})
+    if await db.cover_offers.find_one({"id": now, "submission_id": sub_id, "status": "accepted", "account_removed": {"$ne": True}},
+                                      {"_id": 0, "id": 1}):
+        return  # an archived car's outcome was cleared and recorded again to the same buyer: they have been told already
+    # Open, or settled by the outcome an archived car had before (#1616): _apply_outcome_fields has checked which.
+    won = await db.cover_offers.update_one(
+        {"id": now, "submission_id": sub_id, "account_removed": {"$ne": True},
+         "$or": [{"status": {"$in": OPEN_COVER}}, *settled_covers(sub_id)["$or"]]},
+        {"$set": {"status": "accepted"}, "$unset": {"closed_reason": ""}})
     if not won.modified_count:  # checked above under the same lock; anything else rolls the whole change back
         raise HTTPException(409, "That cover has closed. Refresh and choose again.")
     winner = await db.cover_offers.find_one({"id": now}, {"_id": 0, "agent_user_id": 1, "price_zar": 1, "agent_dealership_id": 1})

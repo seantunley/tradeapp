@@ -1,7 +1,4 @@
-import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text } from "react-native";
-import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
-import { Ionicons } from "@expo/vector-icons";
 import { formatZAR } from "@/src/utils/format";
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
 import { valuationSource } from "@/src/features/admin-dashboard/helpers";
@@ -10,11 +7,8 @@ import { valuationSource } from "@/src/features/admin-dashboard/helpers";
 export function MobileAdminTools({ view }: { view: VehicleDetailView }) {
   const {
     styles,
-    colors,
     sub,
     isAdmin,
-    setDeclineModal,
-    declining,
   } = view;
   return (
     <>
@@ -69,25 +63,6 @@ export function MobileAdminTools({ view }: { view: VehicleDetailView }) {
                 <Text style={styles.adminCurrentPriceLabel}>{valuationSource(sub).toUpperCase()}</Text>
                 {sub.price != null ? <Text style={styles.adminCurrentPriceValue}>{formatZAR(sub.price)}</Text> : null}
               </View>
-              {sub.status !== "priced" ? (
-                <TouchableOpacity
-                  testID="decline-offer-button"
-                  style={styles.declineBtn}
-                  onPress={() => setDeclineModal(true)}
-                  disabled={declining}
-                >
-                  {declining ? (
-                    <TradeAppLoading color={colors.text} />
-                  ) : (
-                    <>
-                      <Ionicons name="close-circle-outline" size={18} color={colors.text} />
-                      <Text style={styles.declineBtnText}>
-                        {sub.status === "declined" ? "Declined" : "Cannot Offer"}
-                      </Text>
-                    </>
-                  )}
-                </TouchableOpacity>
-              ) : null}
             </View>
           </>
         ) : null}

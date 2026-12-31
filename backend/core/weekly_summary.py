@@ -92,11 +92,12 @@ async def figures(user: dict, start: datetime, end: datetime) -> dict:
     # ponytail: a car still pending after ARCHIVE_AFTER_DAYS isn't counted; store the car's dealership on each cover
     # to count exactly.
     from core.config import ARCHIVE_AFTER_DAYS
+    from core.deals import COUNTED
     since = (start - timedelta(days=ARCHIVE_AFTER_DAYS)).astimezone(timezone.utc).isoformat()
     theirs = [s["id"] for s in await db.submissions.find(
-        {**mine, "created_at": {"$gte": since, "$lt": rng["$lt"]}}, {"_id": 0, "id": 1}).to_list(None)]
+        {**mine, **COUNTED, "created_at": {"$gte": since, "$lt": rng["$lt"]}}, {"_id": 0, "id": 1}).to_list(None)]
     return {
-        "submitted": await db.submissions.count_documents({**mine, "created_at": rng, "retracted": {"$ne": True}}),
+        "submitted": await db.submissions.count_documents({**mine, **COUNTED, "created_at": rng, "retracted": {"$ne": True}}),
         "covers_received": await db.cover_offers.count_documents({"created_at": rng, "submission_id": {"$in": theirs}}) if theirs else 0,
         "deals_done": await db.submissions.count_documents({**mine, "deal.done": True, "deal.purchased_at": rng}),
         "covers_given": await db.cover_offers.count_documents({**gave, "created_at": rng}),

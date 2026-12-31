@@ -7,6 +7,7 @@ from datetime import timedelta
 import docstore
 from fastapi import HTTPException
 
+from core.deals import counted_sql
 from core.tenancy import REGIONAL_SCOPE_LIMIT, is_regional
 from models.registration import PROVINCES
 
@@ -190,7 +191,7 @@ def _metrics(row):
 
 
 # The report's cohort rules in one place, for the report and for the cars list that must agree with it (#1054): a car
-# counts when it is not a draft, replaced or deleted, and its loading time (created_at, else submitted_at, as an instant:
+# counts when it is not a draft, replaced, deleted or loaded by mistake (#1616), and its loading time (created_at, else submitted_at, as an instant:
 # an offset is honoured, none means UTC, an unreadable stamp counts for nothing) is in the period.
 def stamp_sql(doc: str = "doc") -> str:
     return f"coalesce(nullif({doc}->>'created_at',''), {doc}->>'submitted_at')"
@@ -205,7 +206,8 @@ def instant_sql(stamp: str) -> str:
 
 
 def counted(sub: dict) -> bool:
-    """The same rules for one car in code: not a draft, not replaced, not deleted. A regional manager's car page and
+    """The same rules for one car in code: not a draft, not replaced, not deleted. One loaded by mistake stays readable:
+    only the figures and their list leave it out (#1616). A regional manager's car page and
     photo links are good only while this holds, so a link handed out before a car was retracted or deleted stops working."""
     return sub.get("status") != "draft" and sub.get("retracted") is not True and not sub.get("deleted_at")
 
@@ -233,6 +235,7 @@ async def cohort_ids(db, dealership_id: str, start, now, outcome: str, offset: i
         WHERE (s.doc->>'dealership_id') COLLATE "C" = $1
           AND {date_key} >= $2 AND {date_key} < $3
           AND f.status IS DISTINCT FROM 'draft' AND f.retracted IS DISTINCT FROM 'true'::jsonb
+          AND {counted_sql('f.deal')}
           AND coalesce(f.deleted_at,'') = ''
     ), instants AS (
         SELECT id, done, expired, {instant_sql('stamp')} AS created FROM candidates
@@ -290,6 +293,7 @@ async def performance_report(db, user, previous, start, now):
              status text, retracted jsonb, deleted_at text)
         WHERE ((f.dealership_id COLLATE "C" IN (SELECT id FROM visible)) IS TRUE)
           AND f.status IS DISTINCT FROM 'draft' AND f.retracted IS DISTINCT FROM 'true'::jsonb
+          AND {counted_sql('f.deal')}
           AND coalesce(f.deleted_at,'') = ''
     ), instants AS MATERIALIZED (
         SELECT id, priced, done, expired, {instant_sql('stamp')} AS created

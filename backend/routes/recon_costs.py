@@ -164,12 +164,12 @@ async def _with_options(dealer, reads, pages, *, invoices=False):
             "panel_operations": INVOICE_PARTS if invoices else PARTS, "suppliers": suppliers}
 
 
-async def _supplier(dealer, supplier_id):
+async def _supplier(dealer, supplier_id, kept=None):
+    """The workshop's name. A deleted one is accepted only where the record already has it (`kept`)."""
     if not supplier_id:
         return None
-    found = await db.suppliers.find_locked(
-        {"id": supplier_id, "dealership_id": dealer, "deleted_at": {"$in": [None, False]}}, _fields("name"))
-    if not found:
+    found = await db.suppliers.find_locked({"id": supplier_id, "dealership_id": dealer}, _fields("name", "deleted_at"))
+    if not found or (found[0].get("deleted_at") and supplier_id != kept):
         raise HTTPException(422, "Choose an active workshop for this dealership.")
     return found[0].get("name")
 
@@ -292,8 +292,8 @@ def _actual_scope(sub):
 async def _actuals(dealer, submission_id):
     sub = await _car(dealer, submission_id)
     items = sub.get("reconditioning_items") or []
-    rows, options = await _with_options(dealer, [(_actual_scope(sub), _fields(*Actual.model_fields, "index"))], {},
-                                        invoices=True)
+    rows, options = await _with_options(dealer, [(_actual_scope(sub), _fields(*Actual.model_fields, "index", "supplier_name"))],
+                                        {}, invoices=True)
     by_index = {row.pop("index"): row for row in rows}
     lines = []
     for index, item in enumerate(items):
@@ -324,7 +324,8 @@ async def _invoice(current, submission_id, index, condition_revision, revision, 
             panel = item.get("body_panel")
             if panel and body.operation not in INVOICE_PARTS.get(panel, ()):
                 raise HTTPException(422, "Choose a repair that applies to this part.")
-            supplier = await _supplier(dealer, body.supplier_id)
+            old = await db.recon_costs.find_one(where, _fields("supplier_id")) if revision else None
+            supplier = await _supplier(dealer, body.supplier_id, kept=(old or {}).get("supplier_id"))
             dealership = await db.dealerships.find_one({"id": dealer}, _fields("province"))
             # An invoice is stored against the exact revision and index. Snapshot
             # the car/user and original budget, never accept those from the client.

@@ -362,18 +362,23 @@ export function BuyerStatus({ id, vehicleDealershipId, choose, reopen }: {
   const lock = useRef(false);
   if (!data) return error ? <Btn small label="Retry buyer status" onPress={reload} /> : null;
   const b = data.buyer;
-  const change = async (action: "send" | "withdraw") => {
+  const change = async (action: "send" | "withdraw" | "remove") => {
     if (lock.current || !b) return;
+    if (action === "remove" && data.state === "pending")
+      return toast.info("Withdraw the request first", "Then you can remove this buyer.");
+    if (action === "remove" && ["matched", "review"].includes(data.state))
+      return toast.info("This buyer already replied", "Choose Change outcome and record the sale again without them.");
     const generation = authGeneration();
     lock.current = true;
     setBusy(true);
     try {
-      const ok = await dialog.confirm({ title: action === "send" ? "Send a private request?" : "Withdraw request?",
+      const ok = await dialog.confirm(action === "remove" ? { title: "Remove this buyer?", confirmLabel: "Remove", destructive: true,
+        message: b.name + " stays in your External dealers. The sale keeps its price and reason." } : { title: action === "send" ? "Send a private request?" : "Withdraw request?",
         message: action === "send" ? b.name + " · " + b.email + " · SMS to " + b.mobile + ". Any previous link will stop working." :
           "The current link will stop working. Your sale stays recorded.", confirmLabel: action === "send" ? "Send request" : "Withdraw" });
       if (!ok) return;
       await apiFetch(url, { generation, method: "POST", body: JSON.stringify({ action, revision: data.revision, request_id: data.request_id }) });
-    } catch (e) { toast.error("Couldn’t update request", e); }
+    } catch (e) { toast.error(action === "remove" ? "Couldn’t remove the buyer" : "Couldn’t update request", e); }
     finally { lock.current = false; setBusy(false); reload(); }
   };
   return <View style={[s.card, { flexShrink: 1 }]}>
@@ -389,6 +394,7 @@ export function BuyerStatus({ id, vehicleDealershipId, choose, reopen }: {
         <Btn small disabled={busy} label={data.state === "pending" ? "Replace link" : "Send request"} onPress={() => void change("send")} /> : null}
       {data.state === "pending" ? <Btn small disabled={busy} label="Withdraw" onPress={() => void change("withdraw")} /> : null}
       <Btn small disabled={busy} label={b ? "Correct sale" : "Add buyer"} onPress={() => choose(data.revision, data.sale_reason)} />
+      {b ? <Btn small disabled={busy} label="Remove buyer" testID="remove-buyer" onPress={() => void change("remove")} /> : null}
       <Btn small kind="link" label="Change outcome" testID="change-outcome" disabled={busy} onPress={async () => {
         const generation = authGeneration();
         if (await dialog.confirm({ title: "Reopen this sale?", message: "The current link will stop working. The previous response stays in the record.",
