@@ -29,6 +29,7 @@ class PdfContext:
     certificate: Optional[dict] = None
     # The report sections the car has bought (core.trust_sections, #1479). None: every section the car has data for.
     sections: Optional[frozenset] = None
+    left_out: Optional[list] = None  # names of the reports switched off for this PDF (#1649)
 
     def shows(self, code: str) -> bool:
         return self.sections is None or code in self.sections

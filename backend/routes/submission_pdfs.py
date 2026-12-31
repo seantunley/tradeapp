@@ -12,7 +12,7 @@ from functools import partial
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel
 from billing import capture as billing_capture
@@ -96,7 +96,7 @@ async def _dealer_file_covers(sub_id: str) -> list[dict]:
 
 
 async def _valuation(sub_id: str, user: dict, *, edition: str | None = None, include_offer: bool = True,
-                     include_covers: bool = True, include_external: bool = False) -> tuple:
+                     include_covers: bool = True, include_external: bool = False, leave_out: tuple = ()) -> tuple:
     # Note: keep the `photos` field — the new PDF renderer embeds all 5 main
     # photos in the document, matching the on-screen valuation.
     sub = await _readable(sub_id, user)
@@ -168,11 +168,17 @@ async def _valuation(sub_id: str, user: dict, *, edition: str | None = None, inc
     if edition:
         fp = fingerprint(edition, valuation=fp, covers_listed=cover_offers is not None, **extras)
     sections = trust_sections.bought(sub, reports)  # from the car and its orders, both in the fingerprint (#1479)
+    # Switched off for this PDF only, and named in it (#1649). Only what the car has: the rest was never in it.
+    left_out = [trust_sections.LABELS[c] for c in trust_sections.SECTIONS if c in sections and c in leave_out]
+    if left_out:
+        sections -= set(leave_out)
+        fp = fingerprint("left-out", valuation=fp, left_out=left_out)
 
     async def build():
         car, requester = await originals()
         return await _build_valuation_pdf(car, reports, expired=expired, cover_offers=cover_offers,
-                                          submitter=requester, dealership=dealership, sections=sections, **extras)
+                                          submitter=requester, dealership=dealership, sections=sections,
+                                          left_out=left_out, **extras)
 
     return "owner", fp, build, sub
 
@@ -303,26 +309,36 @@ async def _valuation_response(sub_id: str, current: dict, prepare, *, edition: s
     )
 
 
+ReportSection = Literal[trust_sections.SECTIONS]
+# Reports the dealer switched off for this PDF (#1649), as ?leave_out=accident&leave_out=tyres.
+LEAVE_OUT = Query(default=[], max_length=len(trust_sections.SECTIONS))
+
+
 @router.get("/submissions/{sub_id}/valuation.pdf")
-async def download_valuation_pdf(sub_id: str, current: dict = Depends(get_user_flexible)):
-    """The owning dealership's Trust Report, including archived snapshots."""
-    return await _valuation_response(sub_id, current, _valuation, bill=True)
+async def download_valuation_pdf(sub_id: str, leave_out: list[ReportSection] = LEAVE_OUT,
+                                 current: dict = Depends(get_user_flexible)):
+    """The owning dealership's Trust Report, including archived snapshots. Use leave_out to omit a report the car has:
+    the PDF names it as left out."""
+    return await _valuation_response(sub_id, current, partial(_valuation, leave_out=tuple(leave_out)), bill=True)
 
 
 @router.get("/submissions/{sub_id}/valuation-with-offer.pdf")
-async def download_valuation_with_offer(sub_id: str, current: dict = Depends(get_user_flexible)):
-    """The owning dealership's customer copy with its saved purchase offer."""
-    return await _valuation_response(sub_id, current, partial(_valuation, edition="customer-offer"), edition="customer-offer",
-                                     bill=True)
+async def download_valuation_with_offer(sub_id: str, leave_out: list[ReportSection] = LEAVE_OUT,
+                                        current: dict = Depends(get_user_flexible)):
+    """The owning dealership's customer copy with its saved purchase offer. leave_out: as valuation.pdf."""
+    prepare = partial(_valuation, edition="customer-offer", leave_out=tuple(leave_out))
+    return await _valuation_response(sub_id, current, prepare, edition="customer-offer", bill=True)
 
 
 @router.get("/submissions/{sub_id}/valuation-dealer-file.pdf")
 async def download_valuation_dealer_file(sub_id: str, include_offer: bool = True, include_covers: bool = True,
-                                         include_external: bool = False, current: dict = Depends(get_user_flexible)):
+                                         include_external: bool = False, leave_out: list[ReportSection] = LEAVE_OUT,
+                                         current: dict = Depends(get_user_flexible)):
     """The owning dealership's internal copy with all covers. Use include_offer=false to omit the purchase offer,
-    include_covers=false to omit the TradeApp covers and include_external=true to add the external covers (managers)."""
+    include_covers=false to omit the TradeApp covers and include_external=true to add the external covers (managers).
+    leave_out: as valuation.pdf."""
     prepare = partial(_valuation, edition="dealer-file", include_offer=include_offer, include_covers=include_covers,
-                      include_external=include_external)
+                      include_external=include_external, leave_out=tuple(leave_out))
     return await _valuation_response(sub_id, current, prepare, edition="dealer-file", bill=True)
 
 
@@ -336,7 +352,7 @@ async def download_cover_trust_report(sub_id: str, current: dict = Depends(get_c
 # ---- The Trust Report's reports: the dealer's pick list (owner, 23 Dec 2026, #1479) ----
 
 class TrustReportPicks(BaseModel):
-    sections: list[Literal[trust_sections.SECTIONS]] = []
+    sections: list[ReportSection] = []
 
 
 # A failed order, in the dealer's words: never the supplier's text (CLAUDE.md, "No data-source names").

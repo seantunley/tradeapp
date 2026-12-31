@@ -1505,8 +1505,9 @@ The [Trust Report builder](../../mobile/src/redesign/vehicle/OwnerTrustReport.ts
 
 - **Rows.** Accident, Tyres and recall analysis, Ownership, Spec data, Finance history and Service history, each with the shared switch.
   - A report the car can't have is disabled, with its reason in place of its description.
-  - An included report, or one on its way, is ticked and locked, with "Included in this Trust Report" or "On its way".
-  - **Run all** ticks every open row.
+  - A report the car has is ticked, with "Included in this Trust Report". Switched off (#1649), it reads "Left out of this PDF" and its code goes to the PDF route as `leave_out`. The choice lasts while the builder is open and is never stored.
+  - One on its way is ticked and locked, with "On its way".
+  - **Run all** ticks every open row and switches every report the car has back on.
 - **No prices.** The panel shows none.
 - **Generate.** With ticks, the button reads "Order and generate PDF". It posts the ticks, refreshes the car and its ownership wait, and opens the preview only once nothing is arriving and nothing failed.
   - A row's error shows under it, in the server's words.

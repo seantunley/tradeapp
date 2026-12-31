@@ -13,7 +13,7 @@ from core.config import logger
 from core.pdf_support import _resolve_make_icon_path, _resolve_make_logo_path
 from core.util import now_utc
 from .theme import (
-    BLOCK_GAP, BORDER, CARD_BG, CONTENT_W_MM, DANGER, HEADER_BG, esc, fmt_date, fmt_datetime, styles,
+    BLOCK_GAP, BORDER, CARD_BG, CONTENT_W_MM, DANGER, HEADER_BG, body, esc, fmt_date, fmt_datetime, styles,
 )
 from .context import PdfContext
 
@@ -101,6 +101,10 @@ def add_header(ctx: PdfContext) -> None:
             ("TOPPADDING", (0, 0), (-1, -1), 8), ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
         ]))
         story.append(t)
+
+    if ctx.left_out:  # on page one, so a missing report never reads as a clean one (owner, 31 Dec 2026, #1649)
+        story.append(Paragraph(f"Reports left out by the dealer: {esc(', '.join(ctx.left_out))}.",
+                               ParagraphStyle("leftOut", parent=body, spaceBefore=6)))
 
     if ctx.certificate:
         from core.pdf_support import _fmt_zar

@@ -12,11 +12,12 @@ import { Btn, Field } from "../ui";
 import { bestCoverId } from "./model";
 import type { VehicleScreen } from "./useVehicleScreen";
 
-function selection(id: string, reference: string, offer: boolean, covers: boolean, external: boolean) {
+function selection(id: string, reference: string, offer: boolean, covers: boolean, external: boolean, leaveOut: string[]) {
   const internal = covers || external;
-  const query = [!offer && "include_offer=false", !covers && "include_covers=false", external && "include_external=true"].filter(Boolean);
-  const file = internal ? "valuation-dealer-file.pdf" + (query.length ? "?" + query.join("&") : "")
-    : offer ? "valuation-with-offer.pdf" : "valuation.pdf";
+  const query = [...(internal ? [!offer && "include_offer=false", !covers && "include_covers=false",
+    external && "include_external=true"] : []), ...leaveOut.map(code => "leave_out=" + code)].filter(Boolean);
+  const file = (internal ? "valuation-dealer-file.pdf" : offer ? "valuation-with-offer.pdf" : "valuation.pdf")
+    + (query.length ? "?" + query.join("&") : "");
   const suffix = internal ? (offer ? "_Dealer_File" : "_Dealer_File_Covers_Only") : offer ? "_Customer_Offer" : "";
   return {
     path: "/api/submissions/" + encodeURIComponent(id) + "/" + file,
@@ -31,7 +32,7 @@ function selection(id: string, reference: string, offer: boolean, covers: boolea
 type Section = { code: string; label: string; detail: string; reason?: string;
   state: "included" | "arriving" | "available" | "unavailable" };
 type Sections = { sections: Section[]; arriving: boolean; errors?: Record<string, string> };
-const SECTION_NOTE = { included: "Included in this Trust Report", arriving: "On its way" } as const;
+const SECTION_NOTE = { included: "Included in this Trust Report", arriving: "On its way", leftOut: "Left out of this PDF" } as const;
 const ORDER_FAILED = "These reports couldn’t be ordered just now. Nothing was charged. Please try again.";
 
 /** The car's reports for its Trust Report: read when the builder opens (a status read, never an order), again when
@@ -64,6 +65,7 @@ function Option({ name, detail, reason, checked, saving, toggle, testID, locked 
   locked?: boolean;
 }) {
   const disabled = !!reason || saving || !!locked;
+  const desk = useDesk();
   const [hover, setHover] = useState(false);
   return (
     <View style={s.line} {...(Platform.OS === "web" && reason ? {
@@ -81,7 +83,7 @@ function Option({ name, detail, reason, checked, saving, toggle, testID, locked 
           <View style={[s.thumb, checked && { backgroundColor: CONTROL.selectedText }]} />
         </View>
       </Pressable>
-      {reason ? <InfoTip label={"About " + name} text={reason} testID={testID + "-info"} /> : <View style={{ width: 28 }} />}
+      {reason ? <InfoTip label={"About " + name} text={reason} testID={testID + "-info"} /> : <View style={{ width: desk ? 28 : 44 }} />}
     </View>
   );
 }
@@ -142,8 +144,6 @@ export function OwnerTrustReport({ screen: x }: { screen: VehicleScreen }) {
       setDraft(null);
     }
   };
-  const current = preview ?? selection(x.sub.id, x.reference, includeOffer && hasOffer, includeCovers && !coverIssue,
-    includeExternal && !externalIssue);
   const { sections, order } = useSections(x.sub.id, x.historyArriving);
   const [picked, setPicked] = useState<string[]>([]);
   const [ordering, setOrdering] = useState(false);
@@ -151,6 +151,12 @@ export function OwnerTrustReport({ screen: x }: { screen: VehicleScreen }) {
   const rows = sections?.sections ?? [];
   const open = rows.filter(r => r.state === "available").map(r => r.code);
   const picks = picked.filter(code => open.includes(code));
+  // A report the car has, switched off for this PDF only (#1649): never stored, cancelled or ordered again.
+  const [off, setOff] = useState<string[]>([]);
+  const leaveOut = rows.filter(r => r.state === "included" && off.includes(r.code)).map(r => r.code);
+  const current = preview ?? selection(x.sub.id, x.reference, includeOffer && hasOffer, includeCovers && !coverIssue,
+    includeExternal && !externalIssue, leaveOut);
+  const flip = (list: string[], code: string) => list.includes(code) ? list.filter(c => c !== code) : [...list, code];
   const blocked = editing || saving || x.historyArriving || missing || ordering || !!sections?.arriving;
   const generate = async () => {
     if (!picks.length) return setPreview(current);
@@ -173,22 +179,22 @@ export function OwnerTrustReport({ screen: x }: { screen: VehicleScreen }) {
     <View style={s.panelHead}>
       <View style={s.copy}>
         <Text style={s.label}>Reports in this Trust Report</Text>
-        <Text style={s.detail}>{sections ? "Ticked reports are ordered for this car when you generate the PDF."
+        <Text style={s.detail}>{sections ? "Switch a report off to leave it out. New ones are ordered when you generate the PDF."
           : "Checking this car’s reports…"}</Text>
       </View>
       <Btn small kind="graphite" label="Run all" testID="trust-report-run-all"
-        disabled={!open.length || picks.length === open.length || ordering || saving}
-        onPress={() => setPicked(open)} />
+        disabled={(picks.length === open.length && !leaveOut.length) || ordering || saving}
+        onPress={() => { setPicked(open); setOff([]); }} />
     </View>
     {rows.map(r => <React.Fragment key={r.code}>
       <View style={s.divider} />
       <Option name={r.label} testID={"trust-report-section-" + r.code} saving={ordering || saving}
-        detail={r.state === "included" ? SECTION_NOTE.included
+        detail={r.state === "included" ? SECTION_NOTE[off.includes(r.code) ? "leftOut" : "included"]
           : r.reason || (r.state === "arriving" ? SECTION_NOTE.arriving : r.detail)}
         reason={r.state === "unavailable" ? r.reason || "This report isn’t available for this car." : undefined}
-        locked={r.state === "included" || r.state === "arriving"}
-        checked={r.state === "included" || r.state === "arriving" || picks.includes(r.code)}
-        toggle={() => setPicked(picks.includes(r.code) ? picks.filter(c => c !== r.code) : [...picks, r.code])} />
+        locked={r.state === "arriving"}
+        checked={r.state === "included" ? !off.includes(r.code) : r.state === "arriving" || picks.includes(r.code)}
+        toggle={() => r.state === "included" ? setOff(flip(off, r.code)) : setPicked(flip(picks, r.code))} />
       {errors[r.code] ? <Text style={[s.warning, s.rowNote]}>{errors[r.code]}</Text> : null}
     </React.Fragment>)}
   </View>;

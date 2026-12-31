@@ -351,6 +351,11 @@ What the PDF prints:
 
 - **Always:** car details, photos, condition, panels, service and reconditioning, the TransUnion values and the market estimate.
 - **Only when bought:** the report sections. The car stores them in `trust_report_sections`. That is a union: a later order adds sections and never removes them.
+- **Left out for one PDF** (#1649, owner, 31 December 2026). The dealer can switch off a report the car has. The app sends `leave_out=<code>`, once per report, on any of the three dealer routes.
+  - Page one then says "Reports left out by the dealer: Accident.", so a missing report never reads as a clean one. It doesn't say what the report found.
+  - Only reports the car has are left out and named. An unknown code gets a 422.
+  - The choice is part of the stored copy's fingerprint. Nothing is stored on the car, ordered or charged.
+  - The covering dealers' copy has no such option.
 - **What counts as bought:**
   - every accident, spec or service order delivered on the car, however it was ordered;
   - the ownership order's `sections`;

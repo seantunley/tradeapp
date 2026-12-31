@@ -255,6 +255,57 @@ def test_the_ownership_report_alone_never_shows_the_title_holders_until_finance_
     assert calls == [] and charged == [("finance:sub-x", "finance_history")]
 
 
+def test_a_report_switched_off_is_left_out_of_that_pdf_and_named(monkeypatch):
+    """#1649: the dealer can leave a report the car has out of one Trust Report, in every edition. The PDF names it,
+    never what it found; nothing is ordered, stored on the car or taken from another copy."""
+    from test_ownership_report import STORED, _stamp, pdf_text
+    monkeypatch.setenv("STORED_DOCUMENTS_ENABLED", "1")
+    calls: list = []
+    _suppliers(monkeypatch, calls)
+    line = "Reports left out by the dealer: "
+
+    async def scenario(api, tokens, db):
+        kct = {**STORED, "sections": ["ownership", "finance"],
+               "ordered_at": RECENT, "ownership_summary": {"count": 1, "timeline": [
+                   {"name": "TITLEBANK", "kind": "current", "role": "title_holder", "date_iso": "2024-09-18"},
+                   {"name": "J OWNER", "kind": "current", "role": "owner", "date_iso": "2024-09-18"}]}}
+        _stamp(kct)
+        await db.submissions.insert_one({**BMW, **_analysis(BMW), "trust_report_sections": ["tyres"],
+                                         "deal": {"dealer_offer_zar": 244000}, "reports": {"kredo_cartrust": kct}})
+        a, base = auth(tokens["a"]), "/api/submissions/sub-x/"
+        await api.post(base + "trust-report/sections", headers=a, json={"sections": ["accident"]})
+        before = await db.submissions.find_one({"id": "sub-x"}, {"_id": 0})
+
+        async def text(path):
+            r = await api.get(base + path, headers=a)
+            assert r.status_code == 200, (path, r.text)
+            return pdf_text(r.content)
+        whole = await text("valuation.pdf")
+        without = {codes: await text("valuation.pdf?" + "&".join(f"leave_out={c}" for c in codes.split()))
+                   for codes in ("accident", "tyres", "ownership", "finance", "ownership finance", "service", "tyres accident")}
+        editions = [await text(f) for f in ("valuation-with-offer.pdf?leave_out=accident",
+                                           "valuation-dealer-file.pdf?include_offer=false&leave_out=accident")]
+        refused = [(await api.get(base + "valuation.pdf?leave_out=" + bad, headers=a)).status_code for bad in ("photos", "")]
+        refused.append((await api.get(base + "valuation.pdf?leave_out=accident", headers=auth(tokens["b"]))).status_code)
+        return whole, without, editions, refused, await text("valuation.pdf"), \
+            before == await db.submissions.find_one({"id": "sub-x"}, {"_id": 0})
+
+    whole, without, editions, refused, again, unchanged = run(monkeypatch, scenario)
+    marks = {"accident": "ORDERED REPORTS", "tyres": "TYRE REPLACEMENT ESTIMATE", "ownership": "J OWNER", "finance": "TITLEBANK"}
+    for text in (whole, again, without["service"]):  # the car has no service history: nothing was left out
+        assert line not in text and all(m in text for m in marks.values()), text[:600]
+    for codes, names in {"accident": "Accident", "tyres": "Tyres and recall analysis", "ownership": "Ownership",
+                         "finance": "Finance history", "ownership finance": "Ownership, Finance history",
+                         "tyres accident": "Accident, Tyres and recall analysis"}.items():
+        assert line + names + "." in without[codes], codes
+        for code, mark in marks.items():
+            assert (mark in without[codes]) == (code not in codes.split()), (codes, code)
+    for text in editions:
+        assert line + "Accident." in text and marks["accident"] not in text and "J OWNER" in text
+    assert refused == [422, 422, 403]
+    assert unchanged and calls == ["accident"]
+
+
 def test_a_title_holder_found_later_is_charged_then(monkeypatch):
     """Finance history delivered before its data could be read: charged by the derivation that finds the title
     holder, as the dealer who ordered it."""
