@@ -1,5 +1,6 @@
 import React from "react";
 import { type Summary, bytes, when } from "./model";
+import { lastCapeReceipts } from "./capeReceipts";
 
 export type CapeReport = {
   at?: number; copy?: number; restore?: number; bytes?: number; media?: number;
@@ -9,17 +10,19 @@ export type CapeReport = {
 
 export function CapeRecovery({ s, paused }: { s: Summary; paused: boolean }) {
   const c = s.cape ?? {};
+  const last = lastCapeReceipts(s);
   const fresh = !paused && !!c.at && s.now >= c.at && s.now - c.at <= 180;
   const matched = fresh && c.matched && c.copy && c.copy <= s.now && !c.last_failed;
   const recent = c.restore && s.now >= c.restore && s.now - c.restore < 7 * 86400;
   const time = (v?: number) => v ? when(v) + " SAST" : "Unconfirmed";
   const rows = [
     ["Application and operations", "AWS RDS · Cape Town", "Two PostgreSQL 18 databases · daily archive"],
-    ["Photos and documents", "Cloudflare R2 · primary", c.media ? c.media.toLocaleString() + " files in the last archive" : "No file count"],
+    ["Photos and documents", "Cloudflare R2 · primary", last.media != null ? last.media.toLocaleString() + " files in the last archive" : "No file count"],
     ["Test billing", "Lago · Cape Town", "Active and archived databases, billing Redis"],
-    ["Encrypted copy", "S3 · Cape Town", c.bytes ? bytes(c.bytes) + " · " + time(c.copy) : "Awaiting readback"],
+    ["Encrypted copy", "S3 · Cape Town", last.previousCopy ? "Last pass · " + time(last.copy) :
+      last.copy ? time(last.copy) + (last.bytes != null ? " · " + bytes(last.bytes) : "") : "Awaiting readback"],
     ["Independent copy", "Neon · Frankfurt", matched ? "Both readbacks matched" : "Readback unconfirmed"],
-    ["Isolated restore", time(c.restore), !fresh ? "Unconfirmed" : c.restore_failed ? "Drill failed" :
+    ["Isolated restore", (last.previousRestore ? "Last pass · " : "") + time(last.restore), !fresh ? "Unconfirmed" : c.restore_failed ? "Drill failed" :
       !recent ? "No verified drill in seven days" : matched && c.copy && c.restore && c.restore >= c.copy ?
         "Weekly drill current · recorded after this copy" : "Weekly drill current · latest copy unconfirmed"],
     ["Web frontend", "Cape Town", fresh && c.web_verified ? "Release restore verified" : "Release restore unconfirmed"],

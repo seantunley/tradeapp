@@ -27,6 +27,7 @@ export function Alerts({ s, inspect, limits }: { s: Summary; inspect: (alert: Al
       {s.alerts.length === 0 && <p className="pad">No active backup findings.</p>}
       {s.alerts.map((a) => {
         const plan = responsePlan(s, a);
+        const checked = s.cape ? s.cape.at : s.sources[a.source]?.at;
         return <button key={a.source} className="archive-row tr finding-row" onClick={() => inspect(a)}>
           <span>
             <Tag text={plan.category} color={plan.color} />
@@ -38,7 +39,7 @@ export function Alerts({ s, inspect, limits }: { s: Summary; inspect: (alert: Al
           <span>
             <strong>Investigate →</strong>
             <small>{a.ack ? "Acknowledged · " + when(a.ack.at) : "Open"}</small>
-            <small>Last check · {age(s.sources[a.source]?.at, s.now)}</small>
+            <small>Last check · {age(checked && checked <= s.now ? checked : undefined, s.now)}</small>
           </span>
         </button>;
       })}

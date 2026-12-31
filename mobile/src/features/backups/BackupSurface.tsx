@@ -133,7 +133,8 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onWall
   }, []);
   const { unavailable, paused } = overviewState(s, manual, failing, beat, clock / 1000);
   const snapshot = s && !manual ? { ...s, now: Math.max(s.now, beat ?? 0) } : s;
-  const live = snapshot?.cape ? capeRoutes(snapshot, paused)
+  // A manual view describes its original reading. Only actions expire with the wall clock.
+  const live = snapshot?.cape ? capeRoutes(snapshot, unavailable)
     : snapshot && page === "overview" ? backupRoutes(snapshot, unavailable) : [];
   const finding = page === "overview" && s ? overviewFinding(s.alerts) : undefined;
   const canPreview = !s?.cape && !wall && live.some((r) => r.id === "media" && r.tone === "ok");
@@ -338,9 +339,10 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onWall
           </div>
         ) : (
           <>
-            {s.cape && page === "overview" && <CapeOverview s={snapshot ?? s} paused={paused} routes={routes} nav={nav} inspect={inspect} />}
-            {s.cape && page === "status" && <CapeRecovery s={snapshot ?? s} paused={paused} />}
-            {s.cape && page === "points" && <CapePoints s={snapshot ?? s} paused={paused} nav={nav} />}
+            {s.cape && page === "overview" && <CapeOverview s={snapshot ?? s} paused={unavailable} routes={routes}
+              wall={wall} manual={manual} nav={nav} inspect={inspect} />}
+            {s.cape && page === "status" && <CapeRecovery s={snapshot ?? s} paused={unavailable} />}
+            {s.cape && page === "points" && <CapePoints s={snapshot ?? s} paused={unavailable} nav={nav} />}
             {!s.cape && page === "overview" && (
               <div className="stack bm-overview">
                 <Metrics s={snapshot ?? s} nav={nav} progress={overviewProgress(live, paused)} />
@@ -421,7 +423,7 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onWall
                 }
               >
                 {sheet.type === "route" && s.cape ? (
-                  <CapeDetails id={sheet.id} routes={routes} s={snapshot ?? s} paused={paused} nav={nav} />
+                  <CapeDetails id={sheet.id} routes={routes} s={snapshot ?? s} paused={unavailable} nav={nav} />
                 ) : sheet.type === "route" ? (
                   <>
                     {onCheck && !showingDemo && (sheet.id === "media" || sheet.id === "vault") && (

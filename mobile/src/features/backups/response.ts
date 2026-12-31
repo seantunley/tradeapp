@@ -1,4 +1,5 @@
 import { type Alert, type Summary, type Series, when, age, labels } from "./model";
+import { lastCapeReceipts } from "./capeReceipts";
 
 const probes = ["vault", "web", "storage", "requests", "db", "ops", "billing", "redis", "kit"] as const;
 export type Probe = (typeof probes)[number];
@@ -25,6 +26,7 @@ export function responsePlan(s: Summary, alert: Alert) {
       color: severity === "critical" ? "red" : category === "Monitoring gap" || category === "Check due" ? "blue" : "amber" });
   if (s.cape) {
     const c = s.cape;
+    const last = lastCapeReceipts(s);
     const checks: Record<string, string> = {
       vault: "Confirm both archive readbacks and the age of the protected copy.",
       restore: "Check all four databases, media hashes and billing Redis in an isolated restore.",
@@ -34,7 +36,7 @@ export function responsePlan(s: Summary, alert: Alert) {
     };
     return plan(severity === "gap" ? "Monitoring gap" : "Recovery risk",
       source === "points" ? "Manual Railway recovery remains unconfirmed." : workload + " needs attention.",
-      "Observation · " + when(c.at) + " / Copy · " + when(c.copy) + " / Drill · " + when(c.restore),
+      "Observation · " + when(c.at) + " / Last copy pass · " + when(last.copy) + " / Last drill pass · " + when(last.restore),
       action, checks[source] ?? "Refresh the overview and check the independent operations journal.");
   }
   const last = "Last successful read · " + when(row?.success) + " SAST";

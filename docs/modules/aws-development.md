@@ -39,8 +39,6 @@ If the site answers but the issue opens, check the last observation, `ta-develop
 
 The [Backup NOC](backup-noc.md#cape-town-overview) uses the Cape Town receipt whenever the overview contains the `cape` field, including an empty observation. Its eight visual routes must never fall back to cached Railway-era snapshots when a receipt is missing. Readback of S3 and Neon, isolated restoration, verification of the deployed web files, separate key custody and a Railway exercise are distinct checks. A fresh heartbeat cannot extend any of them. In economy mode refresh the dashboard before assessing a drill. The operator still runs recovery manually.
 
-Keep all six private Lago containers on South African time. The static frontend uses `TZ=Africa/Johannesburg` on the same immutable image. Check the rendered page and each container clock after recreation. The billing calendar is a separate setting and the installed edition still needs a month-boundary check.
-
 The Expo export and API use the same HTTPS origin. The private gateway supplies the origin credential. Session cookies, Turnstile and WebAuthn belong to the new origin. Users reopen the application and sign in again. A passkey bound to the old relying party may need re-enrolment. An old installed app may require installation from the new origin. The retiring [gateway](../../infrastructure/aws-development/redirect.mjs) returns a temporary redirect for HTTPS navigation, retires the old service worker, rejects writes with 409 and never forwards request bodies. Restore the previous Worker version only after its backend is ready.
 
 One development host runs the web app, API, background processes and isolated Lago. The two application PostgreSQL 18 instances and Valkey use private, verified connections. Billing has separate PostgreSQL and Redis. The API owns schedules. The API and two dedicated workers plan for 38 database connections including eight reserved, against an application budget of 45. Do not assume automatic host failover. R2 remains the primary media store. A backup is never the application upload target.
@@ -213,3 +211,9 @@ Use a fresh checkout of the reviewed release. Only the development operator can 
 - Expect HTTP 200 on the home page, login, onboarding and Helpdesk. The signed-out session and administrative panel probes should be denied. Readiness must report a writable database, schema present and coordination available.
 - Run the [redirect tests](../../infrastructure/aws-development/redirect.test.mjs) with Node and [development boundary tests](../../backend/tests_docstore/test_aws_development.py) with a disposable test database. Verify desktop and phone login forms, service worker registration and Turnstile loading without submitting credentials.
 - Treat a provider's TLS handshake and local client configuration as separate from a valid commercial transaction. Test with a pre-approved account before promising end-to-end results. No paid integration, live payment or production trial transfer forms part of these checks.
+
+## Revision history
+
+| Date | Version | Change |
+| --- | --- | --- |
+| 2026-12-31 | 1.0 | Initial Cape Town development and recovery reference (#1653). |

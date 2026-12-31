@@ -14,6 +14,10 @@ The first six paths describe parts or destinations of one combined archive. **Ca
 
 **Status** lists the underlying services. **Recovery points** distinguishes the last recorded copy from the isolated drill. The 14-day strip uses SAST dates from recorded successful Cape Town copy and restore events. Missing receipts appear in grey. A day can have a successful receipt and a subsequent failure. Always inspect current alerts and the logs. The inherited copy, retry, repair and restore actions target the former deployment and remain unavailable in this view. Use the [recovery procedure](aws-development.md#recovery-procedure).
 
+If a failed job removes the latest timestamp, the [receipt reader](../../mobile/src/features/backups/capeReceipts.ts) looks for the newest successful Cape Town record of that kind in the loaded history. It ignores future dates and older deployments’ run IDs. The console keeps the failure visible. A prior receipt can provide a time and a recorded file count. It cannot prove current availability, readback or a successful drill for a later copy. A limited history can omit the last pass.
+
+Manual refresh keeps the map as it was at the displayed time. Controls expire after four minutes. A failed read or an observation already older than three minutes at refresh leaves the route count unconfirmed. Alerts take their check time from the Cape Town observer. Red indicates critical risk, amber calls for review and blue identifies a monitoring gap. On a wall display, expand **Backup coverage** to see both receipt rows.
+
 ## Earlier reference and implementation details
 
 Version 1.0 · 15 December 2026 · [#1168](https://github.com/seantunley/tradeapp/issues/1168) · Development implementation under review. The base is #1164 on top of #1160. The dashboard ships disabled. There is no claim of a deployed schedule, provisioned reader or retained point.
@@ -278,3 +282,9 @@ To roll back the display, unset the development switch and redeploy the reviewed
 ## Read and display performance (#1444)
 
 The backup timeline reuses separate day and minute formatters across refreshes. The existing two-hour shift and UTC display zone keep timestamps independent of the operator device. This display change leaves backup polling and retention unchanged.
+
+## Revision history
+
+| Date | Version | Change |
+| --- | --- | --- |
+| 2026-12-15 | 1.0 | Initial monitoring reference (#1168). Later unnumbered entries remain under [Verification and history](#verification-and-history). |
