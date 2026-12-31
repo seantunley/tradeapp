@@ -302,8 +302,9 @@ if (inspect) {
 
   // Tell her in a sentence. This page only knows a few words of English, Afrikaans and isiZulu.
   const tell = $(".tell", inspect), told = $("input", tell), reply = $(".reply", tell), mic = $(".mic", tell);
+  // <words> check.mjs runs this part by itself.
   const SIDES = [["left", /left|link/], ["right", /right|regt|regs/]], ENDS = [["front", /front|voor/], ["rear", /rear|back|agter|emuva/]];
-  const WRONG = [["Needs replacing", /replac|brok|crack|smash|phuk|gebreek|stukkend/], ["Dents", /dent|duik|\bding/], ["Scratches", /scratch|scrap|scuff|chip|klip|krap/], ["Resprayed", /spray|paint|spuit|verf/], ["", /no damage|nothing|perfect/]];
+  const WRONG = [["Needs replacing", /replac|brok|crack|smash|phuk|gebreek|stukkend/], ["Dents", /dent|duik|\bding/], ["Scratches", /scratch|scrap|scuff|chip|klip|krap/], ["Resprayed", /spray|paint|spuit|verf/], ["", /none|nothing|niks|perfect/]];
   const match = (list, words) => list.find(([, sign]) => sign.test(words))?.[0];
   const panelIn = words => {
     const side = match(SIDES, words), end = match(ENDS, words);
@@ -315,19 +316,36 @@ if (inspect) {
     if (/door|deur/.test(words)) return side && end ? `${side}_${end}_door` : "Which door? Left or right, front or rear?";
     return "";
   };
-  const hear = words => {
-    let panel = "", state, answers = [], ask = "Which panel, and what’s wrong with it?";
-    for (const bit of words.toLowerCase().split(/[.;]\s|,\s|\s(?:and|en|then)\s/)) {
-      const found = panelIn(bit), amount = Number(bit.match(/\d[\d ,]*/)?.[0].replace(/\D/g, ""));
-      if (found.endsWith("?")) { panel = ""; ask = found; continue; }
-      if (found && found !== panel) { panel = found; state = undefined; }
-      state = match(WRONG, bit) ?? state;
-      if (!panel) continue;
-      if (state === undefined) { ask = `What’s wrong with the ${name(panel).toLowerCase()}?`; continue; }
-      mark(panel, state, amount || undefined);
-      answers = answers.filter(([done]) => done !== panel).concat([[panel, `${name(panel)}. ${state ? `${state}. ${rand(marks.get(panel)[1])}.` : "No damage."}`]]);
+  // "No dents" is no damage, and "no scratches but a dent" is a dent.
+  const undo = words => words.replace(/(?:\b(?:no|not|nothing|without|geen|nie|niks)|n[’']t)\b(.*?)(?=\b(?:but|just|only|maar|net)\b|$)/g,
+    (all, rest) => match(WRONG, rest) || /damage|skade|issue|problem|fout/.test(rest) ? "none " : all);
+  // The price is the first number of 100 or more, so "2 dents, 4.5k" is R 4 500.
+  const priceIn = words => {
+    for (const [, digits, k] of words.matchAll(/(\d[\d\s,]*(?:\.\d+)?) ?(k\b|thousand|duisend)?/g)) {
+      const price = digits.trim().replace(/,(?=\d\d?$)/, ".").replace(/[\s,]/g, "") * (k ? 1000 : 1);
+      if (price >= 100) return Math.round(price);
     }
-    reply.textContent = answers.length ? `Got it. ${answers.map(([, answer]) => answer).join(" ")}` : ask;
+  };
+  const understand = words => {
+    let panel = "", state, price, ask = "Which panel, and what’s wrong with it?";
+    const found = new Map(), said = words.toLowerCase().replace(/\b(no|without|geen)( \S+) (?:and|en)(?= (?:dents|scratches|cracks|chips|damage|duike|krapmerke)\b)/g, "$1$2 or");
+    for (const bit of said.split(/[.;]\s|,\s|\s(?:and|en|then)\s/)) {
+      const at = panelIn(bit), wrong = match(WRONG, undo(bit));
+      if (at.endsWith("?")) { panel = ""; ask = at; continue; }
+      if (at && at !== panel) { panel = at; state = price = undefined; }
+      state = wrong || (state ?? wrong); // "dented, not broken" stays dented
+      price = priceIn(bit) ?? price;
+      if (!panel) continue;
+      if (state === undefined) ask = `What’s wrong with the ${name(panel).toLowerCase()}?`;
+      else found.set(panel, [state, price]);
+    }
+    return { found, ask };
+  };
+  // </words>
+  const hear = words => {
+    const { found, ask } = understand(words);
+    for (const [panel, [state, price]] of found) mark(panel, state, price);
+    reply.textContent = found.size ? `Got it. ${[...found].map(([panel, [state]]) => `${name(panel)}. ${state ? `${state}. ${rand(marks.get(panel)[1])}.` : "No damage."}`).join(" ")}` : ask;
   };
   tell.addEventListener("submit", event => {
     event.preventDefault();
@@ -340,19 +358,28 @@ if (inspect) {
   });
   const Listen = window.SpeechRecognition ?? window.webkitSpeechRecognition;
   mic.hidden = !Listen;
+  const LISTENING = "I’m listening. Which panel, and what’s wrong with it?", SILENCE = "I didn’t hear anything. Try again, or type it.";
+  const TROUBLE = { "no-speech": SILENCE, "not-allowed": "The microphone is blocked. Allow it for this site in your browser, or type it instead.", "audio-capture": "I can’t find a microphone. Type it instead." };
   let ear = null;
   mic.addEventListener("click", () => {
     if (ear) return ear.stop();
     stop();
+    let heard = false;
     ear = Object.assign(new Listen(), { lang: "en-ZA", interimResults: true });
     ear.onresult = ({ results }) => {
+      heard = true;
       told.value = [...results].map(([best]) => best.transcript).join("");
       if (results[results.length - 1].isFinal) hear(told.value);
     };
-    ear.onerror = ({ error }) => { reply.textContent = error === "no-speech" ? "I didn’t hear anything. Try again, or type it." : "I can’t listen in this browser. Type it instead."; };
-    ear.onend = () => { ear = null; mic.setAttribute("aria-pressed", false); };
+    ear.onerror = ({ error }) => { reply.textContent = TROUBLE[error] ?? "I can’t listen in this browser. Type it instead."; };
+    ear.onend = () => {
+      ear = null;
+      mic.setAttribute("aria-pressed", false);
+      if (reply.textContent !== LISTENING) return;
+      if (heard) hear(told.value); else reply.textContent = SILENCE;
+    };
     mic.setAttribute("aria-pressed", true);
-    reply.textContent = "I’m listening. Which panel, and what’s wrong with it?";
+    reply.textContent = LISTENING;
     ear.start();
   });
   pick.value = "left_front_door";
