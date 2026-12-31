@@ -1,4 +1,5 @@
 import type { InspectionMode } from "./guidedInspection";
+import { recordingTopics } from "./recordingTopics";
 
 export type Clip = { id: string; mode?: InspectionMode; created_at?: string };
 export const MAX_CLIPS = 12;
@@ -16,8 +17,11 @@ export type Capture = (mode: InspectionMode) => ReturnType<typeof createRecordin
 
 /** Start the audio context inside the Start gesture (including iOS). Only the
  * recording destination receives the mix. Never monitor the microphone locally. */
-export function createRecording(format: string, done: (file: Blob | null | undefined) => void) {
+export function createRecording(format: string, done: (file: Blob | null | undefined) => void, index = false) {
   const context = new AudioContext();
+  const topics = index ? recordingTopics() : undefined;
+  let started = 0, paused = 0, stoppedAt: number | undefined;
+  let waitingForWords = false, stopped = false;
   const sources: MediaStreamAudioSourceNode[] = [];
   const chunks: Blob[] = [];
   let bytes = 0, failed = false, closed = false, delivered = false, keep = false;
@@ -30,12 +34,18 @@ export function createRecording(format: string, done: (file: Blob | null | undef
     output?.stream.getTracks().forEach(track => track.stop());
     void context.close().catch(() => { /* silent-ok: audio tracks already stopped */ });
   };
-  const finish = () => {
-    if (delivered) return;
+  const deliver = () => {
+    if (delivered || !stopped || waitingForWords) return;
     delivered = true;
-    release();
-    done(!keep ? undefined : !failed && bytes ? new Blob(chunks, { type: format.split(";")[0] }) : null);
+    const file = keep && !failed && bytes ? new Blob(chunks, { type: format.split(";")[0] }) : null;
     chunks.length = 0;
+    done(!keep ? undefined : file && topics ? topics.wrap(file) : file);
+  };
+  const finish = () => {
+    if (stopped) return;
+    stopped = true;
+    release();
+    deliver();
   };
   try {
     output = context.createMediaStreamDestination();
@@ -63,17 +73,42 @@ export function createRecording(format: string, done: (file: Blob | null | undef
     ready,
     start(mic: MediaStream) {
       add(mic);
+      started = context.currentTime;
       recorder.start(1000);
     },
     remote: add,
-    pause() { if (recorder.state === "recording") recorder.pause(); },
+    note(delta: string, startMs?: number) {
+      if (!topics || delivered) return;
+      const elapsed = (stoppedAt ?? context.currentTime) - started - paused;
+      // Server timing is approximate. Fall back to a short lead-in when it
+      // is absent or out of step with the local audio clock.
+      const at = (startMs ?? NaN) / 1000 - paused;
+      topics.note(delta, at >= 0 && at <= elapsed && elapsed - at < 8 ? at : elapsed - 1);
+    },
+    pause() {
+      if (recorder.state !== "recording") return;
+      recorder.pause();
+      stoppedAt = context.currentTime;
+      topics?.flush();
+    },
     resume() {
-      if (recorder.state === "paused") recorder.resume();
+      if (recorder.state === "paused") {
+        recorder.resume();
+        paused += context.currentTime - (stoppedAt ?? context.currentTime);
+        stoppedAt = undefined;
+      }
       if (context.state !== "running") void context.resume().catch(() => { failed = true; });
     },
-    stop(save: boolean) {
-      if (closed) return;
+    stop(save: boolean, finalising = false) {
+      // Stop audio immediately. The voice connection calls stop again on
+      // close (bounded to 8s) after draining any last dealer fragments.
+      if (closed) {
+        if (!finalising) { waitingForWords = false; deliver(); }
+        return;
+      }
       closed = true;
+      stoppedAt ??= context.currentTime;
+      waitingForWords = !!topics && save && finalising;
       keep = save;
       if (recorder.state === "inactive") { finish(); return; }
       // Wait for the final dataavailable event before constructing the one file.

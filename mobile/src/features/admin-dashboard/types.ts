@@ -214,4 +214,4 @@ export type QueueCounts = Record<QueueState, number>;
 /** Why cars need attention, for the Overview: no current TransUnion value, and "Check valuation" (declined). */
 export type AttentionReasons = { no_value: number; check: number };
 
-export type CockpitView = "home" | "submissions" | "recon-review" | "dealers" | "rating" | "rewards" | "ads" | "catalogue" | "partner-api" | "ai" | "billing" | "notifications" | "secrets";
+export type CockpitView = "home" | "submissions" | "recon-review" | "dealers" | "rating" | "rewards" | "ads" | "catalogue" | "partner-api" | "ai" | "ava" | "billing" | "notifications" | "secrets";

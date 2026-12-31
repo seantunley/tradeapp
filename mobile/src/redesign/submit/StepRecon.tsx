@@ -16,9 +16,13 @@ import { Select } from "./controls";
 import { digits, grouped } from "./model";
 import { UnseenNote } from "./StepService";
 import { ReconSummary } from "./ReconSuggestions";
-import { GuidedInspection } from "./GuidedInspection";
+import { deferScreen } from "@/src/features/admin-shell/deferScreen";
 import { PanelMap } from "./PanelMap";
 import { DraftAudio } from "../vehicle/InspectionAudio";
+
+// Keep the microphone, camera and conversation UI off the shared startup path.
+const GuidedInspection = deferScreen<{ vm: SubmitVehicleVM }>(() =>
+  import("./GuidedInspection").then(module => module.GuidedInspection));
 
 /** `.round`: a 44 circle (36 on desktop) with a mist stroke. */
 function Round({ name, onPress, label, testID, disabled, size }: { name: "camera" | "gallery" | "x"; onPress: () => void; label: string; testID: string; disabled?: boolean; size: number }) {

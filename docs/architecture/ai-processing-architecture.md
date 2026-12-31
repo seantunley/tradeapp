@@ -10,7 +10,7 @@
 
 ## Recon search isolation (#1414)
 
-[Admission control](../../backend/services/ai_guard.py) assigns background pricing searches their own two concurrent slots, hourly counters and failure breaker. The global limit stays at four. Two outstanding searches leave room for two live calls when no other work is running. Image hints still use the inspection photo budget. A failed web search cannot open the live inspection breaker. Check the [isolation tests](../../backend/tests_docstore/test_recon_research.py) before rollout.
+[Admission control](../../backend/services/ai_guard.py) assigns background pricing searches their own two concurrent slots, hourly counters and failure breaker. The short-request limit stays at four. Two outstanding searches leave room for two photo or extraction calls when no other work is running. Image hints still use the inspection photo budget. A failed web search cannot open the live inspection breaker. Check the [isolation tests](../../backend/tests_docstore/test_recon_research.py) before rollout.
 
 ## 1. Scope and source-defined provider architecture
 
@@ -174,14 +174,16 @@ The [cost meter](../../backend/core/running_costs/tokens.py) sees SDK usage on t
 
 The [inspection language policy](../../backend/services/inspection_languages.py) asks the live model to follow the dealer's language, including mixed English and Afrikaans, in guided and passive conversations (#1556). On reconnect, the last clear dealer language comes from bounded prior turns. Translation into English shares the existing final extraction call. The server checks free wording after normalisation, including recovered legacy descriptions. A term outside the workshop vocabulary requires manual review. The [dealer's settings](../../backend/services/inspection_preferences.py) can supply the starting language, pace, detail and an optional greeting name (#1634). The greeting and vehicle labels travel as untrusted user data, separate from server instructions. New sessions wait for speech. The guide can clarify ambiguity and report progress on request. Dictation remains passive. The extractor ignores introductions and groups repeated findings. No separate classifier or translation request is added.
 
-The [inspection routes](../../backend/routes/inspection.py) use a dedicated development credential. GPT-Live-1.2 carries the audio conversation over WebRTC. The server sideband supervises closure and usage. Guided mode addresses the next area of the vehicle, while Note-Taker follows the dealer’s order. Neither mode requires a spoken review or operates the camera.
+The [inspection routes](../../backend/routes/inspection.py) use a dedicated development credential. GPT-Live-1.2 carries the audio conversation over WebRTC. The server sideband supervises closure and usage. Guided mode addresses the next area of the vehicle, while Note-Taker follows the dealer’s order. Neither mode requires a spoken review. Dealers can opt into live camera sharing separately. Camera advice and spoken price estimates are excluded from the instructions for recording confirmed findings.
 
 On finish, GPT-5.2 receives minimised transcript text for structured extraction. The server constrains permitted marks and states, normalises accessories on known panels and allocates labelled Other slots for unfamiliar items. User statements are untrusted data. Assistant suggestions alone cannot authorise a mark. Deterministic checks reject unsupported prices, duplicate conflicts and safety certification. The normal form remains editable. Refer to [inspection mapping](../modules/inspection-assistance.md) for the failure path.
 
 [Private audio](../modules/inspection-recordings.md) is stored independently. Playback does not reopen a session or call an extraction provider. Separate still-image checks run on standard camera captures. Their usage is distinct from condition text processing and voice duration.
 
 
-Inspection uses separate atomic hourly counters in the existing ai_usage collection. Default fixed beta budgets for photo/condition requests are 90 per user, 360 per dealership and 1,800 overall; voice starts have 6/24/120 respectively. Existing text and disc quota keys and environment defaults are unchanged. At most two of the four shared in-flight request slots can be used by inspection startup/text/photo calls; ongoing WebRTC supervision retains its separate local two-session cap. No schema change or new variable. The counters count admitted attempts, not successful vehicles.
+Hourly limits count admitted attempts in `ai_usage`. Photo and condition work allows 90 starts per user, 360 per dealership and 1,800 overall. Voice allows 6, 24 and 120 respectively. Photo and condition requests can use two of the four short-request slots. [Live admission](../../backend/services/ava_sessions.py) uses separate shared reservations across workers.
+
+[Private corrections](../../backend/routes/ava_learning.py) match a short Other description and source part within one inspector and dealership. The server stores a digest and a bounded target ID. Reuse requires explicit selection. These phrases never become shared prompts or model training data.
 
 
 ### Confirmed non-vehicle rejection (#1353, proposed)

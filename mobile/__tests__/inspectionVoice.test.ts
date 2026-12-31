@@ -1,14 +1,17 @@
 
 import { describe, expect, it, jest } from "@jest/globals";
 import { apiFetch } from "@/src/api";
-jest.mock("@/src/api", () => ({ apiFetch: jest.fn() }));
 import { voiceFailureMessage, waitForVoice, connectInspectionVoice } from "@/src/features/submit/inspectionVoice";
+jest.mock("@/src/api", () => ({ apiFetch: jest.fn() }));
 
 describe("inspection voice startup", () => {
   it("maps browser permission and server failures into dealer-safe guidance", () => {
     expect(voiceFailureMessage({ name: "NotAllowedError" })).toContain("Allow microphone access");
     expect(voiceFailureMessage({ name: "NotReadableError" })).toContain("microphone is busy");
     expect(voiceFailureMessage({ status: 429 })).toContain("usage limit");
+    const closing = "Your last inspection is closing. Try again shortly.";
+    expect(voiceFailureMessage({ status: 429, message: closing })).toBe(closing);
+    expect(voiceFailureMessage({ status: 429, message: "private provider detail" })).toContain("usage limit");
     expect(voiceFailureMessage({ status: 502, message: "private provider detail" })).not.toContain("private provider");
   });
   it("bounds an unresolved permission promise and gives a clear error", async () => {
@@ -37,7 +40,9 @@ function browser(allowed = true, startEvent = true) {
     onclose: null as (() => void) | null,
   };
   const emit = (type: string, extra: Record<string,unknown> = {}) => dc.onmessage?.({ data: JSON.stringify({ type, ...extra }) });
+  const replaceTrack = jest.fn<(t: unknown) => Promise<void>>().mockResolvedValue(undefined);
   const pc = {
+    addTransceiver: jest.fn(() => ({ currentDirection: "sendonly", sender: { replaceTrack } })),
     iceGatheringState: "complete", connectionState: "connected",
     localDescription: { sdp: "v=0" }, createDataChannel: () => dc, addTrack: jest.fn(),
     addEventListener: jest.fn(), removeEventListener: jest.fn(), close: jest.fn(),
@@ -64,10 +69,119 @@ function browser(allowed = true, startEvent = true) {
       else Reflect.deleteProperty(globalThis, name);
     }
   };
-  return { track, stream, microphone, dc, pc, audio, doc, emit, restore };
+  return { track, stream, microphone, dc, pc, audio, doc, emit, restore, replaceTrack };
 }
 
 describe("inspection voice browser transport", () => {
+  it.each([[900, 600], [600, 600], [240, 240], [undefined, 600]])("honours the lower of consent and the negotiated deadline (%s)", async (seconds, expected) => {
+    jest.useFakeTimers();
+    const b = browser();
+    const ctrl = new AbortController();
+    try {
+      jest.mocked(apiFetch).mockReset().mockResolvedValueOnce({ sdp: "v=0", ticket: "session", seconds }).mockResolvedValue({ ok: true });
+      await connectInspectionVoice(7, ctrl.signal, jest.fn(), jest.fn());
+      jest.advanceTimersByTime((expected! - 5) * 1000 - 1);
+      expect(b.track.stop).not.toHaveBeenCalled();
+      jest.advanceTimersByTime(1);
+      expect(b.track.stop).toHaveBeenCalled();
+    } finally { ctrl.abort(); b.restore(); jest.useRealTimers(); }
+  });
+
+  it.each(["stop", "leave", "aborted", "failed send"])("requests closure once on %s and always releases the microphone", async action => {
+    const b = browser();
+    const ctrl = new AbortController();
+    try {
+      jest.mocked(apiFetch).mockReset().mockResolvedValueOnce({ sdp: "v=0", ticket: "session" }).mockResolvedValue({ ok: true });
+      const connection = await connectInspectionVoice(7, ctrl.signal, jest.fn(), jest.fn());
+      if (action === "failed send") b.dc.send.mockImplementationOnce(() => { throw new Error("Disconnected"); });
+      if (action === "stop") connection.stop();
+      if (action === "aborted") ctrl.abort();
+      connection.close();
+      expect(b.dc.send).toHaveBeenCalledTimes(1);
+      expect(b.dc.send).toHaveBeenCalledWith(JSON.stringify({ type: "session.close" }));
+      expect(b.track.stop).toHaveBeenCalled();
+      expect(b.pc.close).toHaveBeenCalledTimes(1);
+    } finally { ctrl.abort(); b.restore(); }
+  });
+
+  it("opens no camera until requested, checks the ticket, and stops video independently of the microphone", async () => {
+    const b = browser();
+    const request = jest.mocked(apiFetch);
+    request.mockReset().mockResolvedValueOnce({ sdp: "v=0", ticket: "session", video: true, recon_voice: true }).mockResolvedValue({ ok: true });
+    const ctrl = new AbortController();
+    const onCamera = jest.fn(), onEstimate = jest.fn();
+    try {
+      const conn = await connectInspectionVoice(7, ctrl.signal, jest.fn(), jest.fn(), undefined, undefined, "guided",
+        undefined, { onCamera, onEstimate, reconVehicle: { make: "Sample", model: "Car" } });
+      expect(b.pc.addTransceiver).toHaveBeenCalledWith("video", { direction: "sendonly" });
+      expect(b.microphone).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(request.mock.calls[0][1]?.body as string)).toMatchObject({ video: true, recon_vehicle: { make: "Sample", model: "Car" } });
+      b.emit("session.delegation.created", { delegation: { target: "client" } });
+      expect(onEstimate).toHaveBeenCalledTimes(1);
+      const track = { readyState: "live", stop: jest.fn(), getSettings: () => ({ facingMode: "environment" }) };
+      const camera = { getVideoTracks: () => [track], getTracks: () => [track] };
+      b.microphone.mockResolvedValueOnce(camera);
+      await conn.camera!.start();
+      expect(b.microphone).toHaveBeenLastCalledWith(expect.objectContaining({
+        video: expect.objectContaining({ facingMode: { exact: "environment" } }),
+      }));
+      expect(onCamera).toHaveBeenLastCalledWith(camera);
+      expect(b.replaceTrack).toHaveBeenCalledWith(track);
+      expect(request.mock.calls[2][0]).toBe("/api/inspection/voice/video");
+      expect(JSON.parse(request.mock.calls[2][1]?.body as string)).toEqual({ ticket: "session", active: true });
+      conn.camera!.stop();
+      await Promise.resolve(); await Promise.resolve();
+      expect(track.stop).toHaveBeenCalled();
+      expect(b.replaceTrack).toHaveBeenLastCalledWith(null);
+      expect(JSON.parse(request.mock.calls[3][1]?.body as string)).toEqual({ ticket: "session", active: false });
+      expect(b.track.stop).not.toHaveBeenCalled();
+      expect(conn.isClosed()).toBe(false);
+    } finally { ctrl.abort(); b.restore(); }
+  });
+
+  it.each(["user", undefined])("refuses a front or unverified camera (%s) before sharing", async facingMode => {
+    const b = browser();
+    const request = jest.mocked(apiFetch);
+    request.mockReset().mockResolvedValueOnce({ sdp: "v=0", ticket: "session", video: true }).mockResolvedValue({ ok: true });
+    const ctrl = new AbortController();
+    const onCamera = jest.fn();
+    try {
+      const conn = await connectInspectionVoice(7, ctrl.signal, jest.fn(), jest.fn(), undefined, undefined, "notes", undefined, { onCamera });
+      const track = { readyState: "live", stop: jest.fn(), getSettings: () => ({ facingMode }) };
+      b.microphone.mockResolvedValueOnce({ getVideoTracks: () => [track], getTracks: () => [track] });
+      await conn.camera!.start();
+      expect(track.stop).toHaveBeenCalledTimes(1);
+      expect(onCamera).toHaveBeenLastCalledWith("failed");
+      expect(b.replaceTrack).not.toHaveBeenCalled();
+      expect(request.mock.calls.some(([path]) => path === "/api/inspection/voice/video")).toBe(false);
+      expect(conn.isClosed()).toBe(false);
+    } finally { ctrl.abort(); b.restore(); }
+  });
+  it("releases late camera permission on pause and never sends video after a server refusal", async () => {
+    const b = browser();
+    const request = jest.mocked(apiFetch);
+    request.mockReset().mockResolvedValueOnce({ sdp: "v=0", ticket: "session", video: true })
+      .mockResolvedValueOnce({ ok: true }).mockRejectedValueOnce({ status: 403 }).mockResolvedValue({ ok: true });
+    const ctrl = new AbortController();
+    const onCamera = jest.fn();
+    try {
+      const conn = await connectInspectionVoice(7, ctrl.signal, jest.fn(), jest.fn(), undefined, undefined, "notes", undefined, { onCamera });
+      const track = { readyState: "live", stop: jest.fn(), getSettings: () => ({ facingMode: "environment" }) };
+      const stream = { getVideoTracks: () => [track], getTracks: () => [track] };
+      b.microphone.mockResolvedValueOnce(stream);
+      await conn.camera!.start();
+      expect(onCamera).toHaveBeenLastCalledWith("failed");
+      expect(track.stop).toHaveBeenCalledTimes(1);
+      let allow!: () => void;
+      b.microphone.mockReturnValueOnce(new Promise(resolve => { allow = () => resolve(stream); }));
+      const pending = conn.camera!.start();
+      expect(conn.pauseForPhoto("break")).toBe(true);
+      allow(); await pending;
+      expect(track.stop).toHaveBeenCalledTimes(2);
+      expect(b.replaceTrack).not.toHaveBeenCalledWith(track);
+      expect(conn.isClosed()).toBe(false);
+    } finally { ctrl.abort(); b.restore(); }
+  });
   it("does not open a microphone or request a session when the document denies permission", async () => {
     const b = browser(false);
     const request = jest.mocked(apiFetch);
@@ -103,6 +217,7 @@ describe("inspection voice browser transport", () => {
       const connection = await connectInspectionVoice(7, ctrl.signal, heard, status);
       await Promise.resolve();
       expect(b.microphone).toHaveBeenCalledWith({ audio: { echoCancellation: true }, video: false });
+      expect(b.pc.addTransceiver).not.toHaveBeenCalled();
       expect(request.mock.calls.map(([path]) => path)).toEqual(["/api/inspection/voice", "/api/inspection/voice/ready"]);
       expect(status.mock.calls.map(([state]) => state)).toEqual(["permission", "connecting", "waiting", "listening"]);
       connection.photoUpdate("The next required photo is rear.");
@@ -379,7 +494,8 @@ describe("dealer-led start", () => {
         if (cancel) { ctrl.abort(); ready({ ok: true }); }
         else fail(new Error("Readiness rejected"));
         await Promise.resolve(); await Promise.resolve();
-        expect(b.dc.send).not.toHaveBeenCalled();
+        expect(b.dc.send).toHaveBeenCalledTimes(1);
+        expect(b.dc.send).toHaveBeenCalledWith(JSON.stringify({ type: "session.close" }));
         expect(connection.isClosed()).toBe(true);
       } finally { ctrl.abort(); b.restore(); }
     }
@@ -393,7 +509,7 @@ describe("dealer-led start", () => {
     const ctrl = new AbortController();
     try {
       const vehicle = { year: 2023, make: "Toyota", model: "Hilux", derivative: "Extra", vin: "omit" };
-      await connectInspectionVoice(7, ctrl.signal, jest.fn(), jest.fn(), undefined, undefined, "guided", undefined, vehicle);
+      await connectInspectionVoice(7, ctrl.signal, jest.fn(), jest.fn(), undefined, undefined, "guided", undefined, { vehicle });
       await Promise.resolve();
       expect(JSON.parse(String(request.mock.calls[0][1]?.body)).vehicle).toEqual({ year: 2023, make: "Toyota", model: "Hilux" });
       expect(b.dc.send).not.toHaveBeenCalled();

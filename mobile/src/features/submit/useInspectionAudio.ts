@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { apiFetch } from "@/src/api";
+import { currentAvaFeatures } from "@/src/features/ava/settings";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import type { InspectionMode } from "./guidedInspection";
 import { clipId, createRecording, MAX_CLIPS, recordingFormat, type Capture } from "./inspectionRecording";
@@ -70,7 +71,7 @@ export function useInspectionAudio(epoch: { current: number }, ids: string[],
       running.current = false;
       if (!file) set(file === undefined ? {} : { error: "Recording failed. Your observations can still be saved." });
       else void upload({ mode, headers, file }, session);
-    });
+    }, currentAvaFeatures().recording_intelligence);
     running.current = true;
     set({ recording: true });
     return recorder;
