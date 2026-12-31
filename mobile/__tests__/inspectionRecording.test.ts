@@ -10,22 +10,29 @@ import { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
 jest.mock("expo-router", () => ({ useNavigation: () => ({ setParams: jest.fn() }), useRouter: () => ({}),
   useLocalSearchParams: () => ({}), useFocusEffect: jest.fn() }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "dealer" } }) }));
+jest.mock("@/src/features/submit/deviceLocation", () => ({}));
 
 const mockApi = jest.fn<(path: string, init: RequestInit) => Promise<{ id: string }>>();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init: RequestInit) => mockApi(path, init) }));
+let mockEnabled = true;
+jest.mock("@/src/features/ava/settings", () => ({ currentAvaFeatures: () => ({ recording_intelligence: mockEnabled }) }));
 const connect = jest.fn(), disconnect = jest.fn(), close = jest.fn(async () => {});
 const pause = jest.fn(), resume = jest.fn(), stop = jest.fn();
 const stream = { getTracks: () => [{ stop }] } as unknown as MediaStream;
 const id = "a".repeat(32);
 let size = 128;
+let now = 0;
 const originals = new Map<string, PropertyDescriptor | undefined>();
 beforeEach(() => {
   jest.clearAllMocks();
   mockApi.mockReset();
   size = 128;
+  now = 0;
+  mockEnabled = true;
   const globals = {
     AudioContext: class {
       state = "running";
+      get currentTime() { return now; }
       resume = async () => {};
       close = close;
       createMediaStreamDestination() { return { stream }; }
@@ -48,9 +55,9 @@ beforeEach(() => {
     Blob: class {
       readonly type: string;
       readonly size: number;
-      constructor(parts: Blob[], options: BlobPropertyBag) {
+      constructor(readonly parts: (Blob | Uint8Array)[], options: BlobPropertyBag) {
         this.type = options.type!;
-        this.size = parts.reduce((n, part) => n + part.size, 0);
+        this.size = parts.reduce((n, part) => n + (part instanceof Uint8Array ? part.length : part.size), 0);
       }
     },
   };
@@ -156,4 +163,43 @@ it.each(["vehicle", "session"])("drops late guided audio after a %s change", asy
   await act(async () => finish({ id }));
   expect(result.current.ids).toEqual([]);
   expect(result.current.blocked).toBe(false);
+});
+
+it("stops recording immediately, then indexes final fragments, excluding pauses and private words", async () => {
+  mockApi.mockResolvedValueOnce({ id });
+  const { result } = await setup();
+  await act(async () => {
+    const rec = result.current.capture!("notes");
+    rec.start(stream);
+    now = 5;
+    rec.note("Private customer name, bon", 4000);
+    rec.note("net ", 4500);
+    rec.pause();
+    now = 15;
+    rec.resume();
+    now = 20;
+    rec.stop(true, true);
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(mockApi).not.toHaveBeenCalled();
+    rec.note("badge", 19000);
+    rec.stop(true);
+  });
+  const file = mockApi.mock.calls[0][1].body as unknown as { type: string; parts: [Uint8Array, Blob] };
+  expect(file.type).toBe("audio/vnd.tradeapp.recording-v1");
+  expect(Array.from(file.parts[0])).toEqual([1, 2, 0, 4, 0, 0, 9, 2]);
+  expect(file.parts[1].size).toBe(size);
+  expect(result.current.ids).toEqual([id]);
+});
+
+it("uploads only ordinary audio when bookmarks are off", async () => {
+  mockEnabled = false;
+  mockApi.mockResolvedValueOnce({ id });
+  const { result } = await setup();
+  await act(async () => {
+    const rec = result.current.capture!("guided");
+    rec.start(stream);
+    rec.note("Bonnet badge");
+    rec.stop(true, true);
+  });
+  expect(mockApi.mock.calls[0][1].body).toMatchObject({ type: "audio/mp4", size });
 });

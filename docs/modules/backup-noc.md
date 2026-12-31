@@ -1,5 +1,25 @@
 # Backup NOC
 
+## Development hosting on 31 December 2026
+
+The Cape Town deployment reads a one-minute host observation through [the development boundary](../../backend/core/aws_development.py). [The collector](../../backend/core/aws_backup.py) records separate copy and restore times in the independent operations journal. It checks the 03:15 SAST timer, S3 and Neon readbacks, age and drill outcome. No AWS or Neon backup tokens enter the dashboard. During a normal copy, [the observer](../../infrastructure/aws-development/observe.py) can reuse the previous matching receipt for up to 30 minutes per active stage, retaining its actual age. A failed or stalled copy loses that protection. A restored web manifest must match the active export and the receipt must be less than seven days old. An explicit failed restore or a missing or week-old restore is critical. A newer archive alone does not expire a successful drill. The UI distinguishes the current copy, weekly exercise and private kit and Railway attestations. [Receipt rules](aws-development.md#independent-recovery-evidence) require separate, recent proof for each. Stale evidence cannot establish a successful exercise. The former provider diagram below describes the fallback implementation.
+
+[Current architecture, verification and recovery](aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+### Cape Town overview
+
+On desktop, open **Backup NOC → Overview**. The [Cape Town route adapter](../../mobile/src/features/backups/CapeMap.tsx) supplies the existing [interactive map](../../mobile/src/features/backups/BackupMap.tsx) with the same receipt used by the status page. Select a route for its evidence or use **Needs attention** to narrow the map. In manual mode, use **Refresh**. No provider requests are made by opening a route.
+
+The first six paths describe parts or destinations of one combined archive. **Captured** means the archive passed readback on both sides within the warning limit. It does not prove an individual file can be restored. The web release and key kit have independent checks. Railway in Amsterdam requires a separate manual rehearsal. Expired observations and failed reads remove current indicators. A weekly drill can precede a newer archive. Confirm the exact recovery point before use.
+
+**Status** lists the underlying services. **Recovery points** distinguishes the last recorded copy from the isolated drill. The 14-day strip uses SAST dates from recorded successful Cape Town copy and restore events. Missing receipts appear in grey. A day can have a successful receipt and a subsequent failure. Always inspect current alerts and the logs. The inherited copy, retry, repair and restore actions target the former deployment and remain unavailable in this view. Use the [recovery procedure](aws-development.md#recovery-procedure).
+
+If a failed job removes the latest timestamp, the [receipt reader](../../mobile/src/features/backups/capeReceipts.ts) looks for the newest successful Cape Town record of that kind in the loaded history. It ignores future dates and older deployments’ run IDs. The console keeps the failure visible. A prior receipt can provide a time and a recorded file count. It cannot prove current availability, readback or a successful drill for a later copy. A limited history can omit the last pass.
+
+Manual refresh keeps the map as it was at the displayed time. Controls expire after four minutes. A failed read or an observation already older than three minutes at refresh leaves the route count unconfirmed. Alerts take their check time from the Cape Town observer. Red indicates critical risk, amber calls for review and blue identifies a monitoring gap. On a wall display, expand **Backup coverage** to see both receipt rows.
+
+## Earlier reference and implementation details
+
 Version 1.0 · 15 December 2026 · [#1168](https://github.com/seantunley/tradeapp/issues/1168) · Development implementation under review. The base is #1164 on top of #1160. The dashboard ships disabled. There is no claim of a deployed schedule, provisioned reader or retained point.
 
 ## Architecture
@@ -262,3 +282,9 @@ To roll back the display, unset the development switch and redeploy the reviewed
 ## Read and display performance (#1444)
 
 The backup timeline reuses separate day and minute formatters across refreshes. The existing two-hour shift and UTC display zone keep timestamps independent of the operator device. This display change leaves backup polling and retention unchanged.
+
+## Revision history
+
+| Date | Version | Change |
+| --- | --- | --- |
+| 2026-12-15 | 1.0 | Initial monitoring reference (#1168). Later unnumbered entries remain under [Verification and history](#verification-and-history). |

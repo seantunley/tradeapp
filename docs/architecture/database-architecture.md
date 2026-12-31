@@ -1,5 +1,13 @@
 # Database structure and persistence
 
+## Development hosting on 31 December 2026
+
+Development uses distinct RDS PostgreSQL 18 databases for the application and operations in Cape Town. Production accounts remain separate. The application uses a restricted runtime role. Restore checks use isolated databases. The original Neon source is preserved and the independent Frankfurt recovery projects hold the earlier restored copies and encrypted archives.
+
+[Current architecture, verification and recovery](../modules/aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **Living reference — v2.2 | 2026-12-09**  

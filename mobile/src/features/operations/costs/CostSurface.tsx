@@ -1,4 +1,5 @@
 "use dom";
+import { capeDev } from "../cape";
 import React, { useState } from "react";
 import { Asset } from "expo-asset";
 import type { DOMProps } from "expo/dom";
@@ -101,6 +102,8 @@ export default function CostSurface({ data: b, failed, readAt, manual, web, aski
         <div className="between top">
           <div>
             <h1>Running costs</h1>
+            {capeDev && <p>AWS Cape Town · R2 primary storage · Railway and Neon recovery only.<br />
+              Historical figures can include the original site. Verify provider scope before using totals.</p>}
             <p>
               {b?.month} {b && "· "}
               {prod ? "Production API scenario" : "Current usage"} ·{" "}
@@ -117,7 +120,7 @@ export default function CostSurface({ data: b, failed, readAt, manual, web, aski
                 value={prod}
                 change={production}
               />
-              <Toggle first="Core app" last="With billing trial" value={trial} change={include} />
+              {capeDev ? <span>Lago runs on the AWS development host</span> : <Toggle first="Core app" last="With billing trial" value={trial} change={include} />}
             </>
           )}
         </div>

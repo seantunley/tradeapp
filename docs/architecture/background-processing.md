@@ -1,5 +1,13 @@
 # Background processing and asynchronous work
 
+## Development hosting on 31 December 2026
+
+The Cape Town API owns the scheduler. Market and notification processes run independently and publish heartbeat evidence through Valkey. The notification worker checks the AWS marker when selecting, claiming and scheduling outbox work. Local scans, owed audit events, rewards and outside purchases use the same queue. Recipient checks apply at delivery. Never apply the marker to imported jobs. The former Railway application processes are offline. The source configuration archive and public voice trial have separate lifecycles.
+
+[Current architecture, verification and recovery](../modules/aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **Living reference — v3.0 | 2026-12-09**  

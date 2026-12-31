@@ -16,6 +16,7 @@ import { useSubmitVehicle } from "@/src/features/submit/useSubmitVehicle";
 import { priced, useReconSuggestions } from "@/src/features/submit/useReconSuggestions";
 import { useReconPreference } from "../recon/preference";
 import { ReconContext } from "./ReconSuggestions";
+import { AvaChecks } from "./AvaChecks";
 import { useAutoDraft } from "@/src/features/submit/hooks/useAutoDraft";
 import { isStandalone } from "@/src/pwa/pwa";
 import { type TuQuote, useTuQuote } from "@/src/features/submit/useTuQuote";
@@ -278,6 +279,8 @@ function DealerWizard() {
       {step === 4 ? <StepService vm={vm} cols={cols} interval={serviceInterval({ make_name: vm.make,
         model_name: vm.model, derivative_name: vm.derivative, fuel_type: vm.fuelType, year_of_production: vm.yearOfProduction })} /> : null}
       {step === 5 ? <StepCondition key={vm.formEpoch?.current} vm={vm} cols={cols} /> : null}
+      {!vm.unseen && (step === 3 || step === last) ? <AvaChecks key={step} vm={vm} step={step}
+        edit={n => { go(n); if (!desk && step === last) setReviewing(true); }} /> : null}
       {step === last && quote.other ? (
         <Callout tone="amber" lead="Check the variant" style={{ marginBottom: 14 }} testID="tu-other-variant">
           {`TransUnion matched this VIN to ${quote.other}. ${quote.state === "ok" ? "The value shown is for the variant you picked" : "It has no trade figure for the variant you picked"}. If you picked the wrong one, go back to Vehicle and change it.`}

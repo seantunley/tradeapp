@@ -203,6 +203,8 @@ from routes.vehicle_reports import router as vehicle_reports_router
 from routes.submission_pdfs import router as submission_pdfs_router
 from routes.submission_ai import router as submission_ai_router
 from routes.inspection import router as inspection_router
+from routes.ava import router as ava_router
+from routes.ava_learning import router as ava_learning_router
 from routes.recon import router as recon_router
 from routes.recon_costs import router as recon_costs_router
 from services.recon_research import router as recon_review_router
@@ -252,6 +254,8 @@ api_router.include_router(vehicle_reports_router)
 api_router.include_router(submission_pdfs_router)
 api_router.include_router(submission_ai_router)
 api_router.include_router(inspection_router)
+api_router.include_router(ava_router)
+api_router.include_router(ava_learning_router)
 api_router.include_router(recon_router)
 api_router.include_router(recon_costs_router)
 api_router.include_router(recon_review_router)
@@ -662,6 +666,10 @@ async def seed_data():
 @app.on_event("shutdown")
 async def shutdown_db_client():
     ops_readiness.STATE["draining"] = True  # first: the load balancer stops sending traffic here
+    from services import ava_metrics
+    from routes import inspection
+    await inspection.shutdown()
+    await ava_metrics.flush()
     await running_costs.tokens.flush()
     await governance.flush()
     from routes import scan_events

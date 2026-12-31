@@ -12,8 +12,8 @@ stored as a version in `stored_documents`, never in the submission's own row:
 - `audience`: whose view it was built from: "owner" (the owning dealership's full view) or "agent:<id>" (a cover
   agent's allowlisted view, core/cover_view). Copies for different audiences are never served to each other;
 - `fingerprint`: a hash of exactly the inputs the builder is given, and of the builders' own code (BUILDER_CODE). A
-  download serves the latest version for its kind and audience while the fingerprint still matches; otherwise a new
-  version is built, stored and served;
+  download serves the newest kept version for its kind and audience whose fingerprint matches, so going back to an
+  earlier choice of reports builds nothing (#1649); without one, a new version is built, stored and served;
 - `created_at`, `requested_by`, `size_bytes`, `sha256`: when and for whom it was built, and its integrity check.
 
 Every PDF served with this on is checked again just before it is served, whichever way it was got (a stored copy, a
@@ -132,14 +132,12 @@ async def submissions_with_trust_report(sub_ids: list[str]) -> set[str]:
 
 
 async def _matching(where: dict, fp: str) -> tuple[dict | None, bytes | None]:
-    """The latest version (without its bytes), and its bytes when it was built from `fp` and is intact. The bytes are
-    read only then, so a copy that no longer matches costs its small row, not the PDF (#557)."""
+    """The latest version (without its bytes), and the bytes of the newest kept version built from `fp`, when it is
+    intact. Only a matching version's bytes are read, so one that no longer matches costs its small row (#557)."""
     latest = await db.stored_documents.find_one(where, {"_id": 0, "stored": 0}, sort=[("version", -1)])
-    if not latest or latest.get("fingerprint") != fp:
-        return latest, None
-    row = await db.stored_documents.find_one({**where, "version": latest.get("version"), "fingerprint": fp},
-                                             {"_id": 0, "stored": 1, "sha256": 1})
-    if not row:  # pruned since: built again
+    row = latest and await db.stored_documents.find_one(
+        {**where, "fingerprint": fp}, {"_id": 0, "version": 1, "stored": 1, "sha256": 1}, sort=[("version", -1)])
+    if not row:
         return latest, None
     try:
         pdf = await load_pdf(row["stored"])
@@ -148,13 +146,13 @@ async def _matching(where: dict, fp: str) -> tuple[dict | None, bytes | None]:
     if pdf is not None and (await check_pool.run(hashlib.sha256, pdf)).hexdigest() == row.get("sha256"):
         return latest, pdf
     logger.error("stored_documents: version %s of %s for %s failed its integrity check; building a new one",
-                 latest.get("version"), where["kind"], where["submission_id"])
+                 row.get("version"), where["kind"], where["submission_id"])
     return latest, None
 
 
 async def stored_pdf(sub_id: str, kind: str, audience: str, fp: str, build: Callable[[], Awaitable[bytes]], *,
                      requested_by: dict, recheck: Recheck, check_when_disabled: bool = False, persist: bool = True) -> bytes:
-    """The PDF for this submission, kind and audience. Off: `build()`, under the build bounds. On: the latest stored version while its
+    """The PDF for this submission, kind and audience. Off: `build()`, under the build bounds. On: the newest kept version whose
     fingerprint is `fp`, otherwise `build()`, stored as the next version and served.
     `persist=False` builds under the same limits, skips storage entirely and always rechecks the fingerprint.
 

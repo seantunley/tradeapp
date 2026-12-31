@@ -9,16 +9,26 @@ pytestmark = db_required
 PATH = "/api/inspection/recordings"
 WEBM = b"\x1aE\xdf\xa3webm A_OPUS" + b"\x00" * 60
 OGG = b"OggS\x00\x02OpusHead" + b"\x00" * 60
+INDEXED = "audio/vnd.tradeapp.recording-v1"
+FRAMED = bytes([0, 2, 0, 4, 0, 3, 132, 39]) + WEBM
 
 
 def test_private_recording_lifecycle(monkeypatch):
-    from core import notify_outbox, photo_store
+    from core import ava_settings, notify_outbox, photo_store
     from routes import inspection
 
     monkeypatch.setattr(inspection, "enabled", lambda: True)
     monkeypatch.setattr(notify_outbox, "_nudge", lambda: None)
+    enabled = True
+
+    async def feature(key):
+        assert key == "recording_intelligence"
+        return enabled
+
+    monkeypatch.setattr(ava_settings, "is_enabled", feature)
 
     async def scenario(api, tokens, db):
+        nonlocal enabled
         for uid in ("ua", "ub"):
             await db.users.update_one({"id": uid}, {"$set": {"dealer_info": {}, "company_info": {"company_name": uid}}})
         a, b, admin = (auth(tokens[key]) for key in ("a", "b", "admin"))
@@ -30,11 +40,15 @@ def test_private_recording_lifecycle(monkeypatch):
             assert set(r.json()) == {"id", "mode", "created_at"} and r.json()["mode"] == mode
             return r.json()
 
-        first = await upload("guided", "audio/webm; codecs=opus", WEBM)
+        first = await upload("guided", INDEXED, FRAMED)
         rid = first["id"]
         pending = PATH + "/" + rid
         response = await api.get(pending, headers=a)
         assert response.content == WEBM, response.text
+        indexed = await api.get(pending + "?indexed=true", headers=a)
+        assert indexed.content == FRAMED and indexed.headers["content-type"] == INDEXED
+        assert "no-store" in indexed.headers["cache-control"]
+        assert (await api.get(pending + "?indexed=true", headers=b)).status_code == 404
         assert "no-store" in response.headers["cache-control"]
         assert (await api.get(pending, headers=b)).status_code == 404
         assert (await api.get(pending, headers=admin)).status_code == 404
@@ -49,10 +63,12 @@ def test_private_recording_lifecycle(monkeypatch):
         assert (await api.get(pending, headers=a)).status_code == 404
         assert (await api.get(pending + "?draft_id=" + did, headers=b)).status_code == 404
         assert (await api.get(pending + "?draft_id=" + did, headers=a)).content == WEBM
+        assert (await api.get(pending + "?indexed=true&draft_id=" + did, headers=a)).content == FRAMED
         await db.dealer_groups.insert_one({"id": "G", "name": "Group", "dealership_ids": ["DA", "DB"]})
         await db.users.update_one({"id": "ua"}, {"$set": {"dealer_group_id": "G"}})
         other_dealer = {**a, "X-Dealership-Id": "DB"}
         assert (await api.get(pending + "?draft_id=" + did, headers=other_dealer)).status_code == 404
+        assert (await api.get(pending + "?indexed=true&draft_id=" + did, headers=other_dealer)).status_code == 404
         assert (await api.get("/api/drafts/" + did, headers=other_dealer)).status_code == 404
         assert (await api.post("/api/drafts", headers=other_dealer, json={"id": did, "data": {}})).status_code == 404
         assert (await api.post("/api/drafts", headers=other_dealer, json={"id": did, "data": data})).status_code == 409
@@ -86,16 +102,25 @@ def test_private_recording_lifecycle(monkeypatch):
             assert (await api.get("/api/drafts/" + draft_id, headers=other_dealer)).status_code == 200
         full = (await api.get(path, headers=a)).json()["submission"]
         assert full["inspection_recordings"] == [first, second]
+        clip = path + "/recordings/" + rid + "?indexed=true"
+        assert (await api.get(clip, headers=a)).content == FRAMED
+        enabled = False
+        assert (await api.get(clip, headers=a)).content == WEBM
+        unindexed = await upload("notes", INDEXED, FRAMED)
+        enabled = True
+        assert (await api.get(PATH + "/" + unindexed["id"] + "?indexed=true", headers=a)).content == WEBM
         assert (await api.get(path + "?light=1", headers=a)).json()["submission"]["inspection_recordings"] == [first, second]
         assert rid not in (await api.get("/api/submissions/my", headers=a)).text
         for other in (b, admin, other_dealer, {**a, "X-Dealership-Id": "all"}):
             assert rid not in (await api.get(path + "?light=1", headers=other)).text
             assert (await api.get(path + "/recordings/" + rid, headers=other)).status_code == 404
+            assert (await api.get(clip, headers=other)).status_code == 404
         assert (await api.get(path + "/recordings/" + second["id"], headers=a)).content == OGG
         result = await api.post(path + "/resubmit", headers=a, json={**CAR, "colour": "Green"})
         assert result.status_code == 200, result.text
         replacement = "/api/submissions/" + result.json()["id"]
         assert (await api.get(replacement + "/recordings/" + rid, headers=a)).content == WEBM
+        assert (await api.get(replacement + "/recordings/" + rid + "?indexed=true", headers=a)).content == FRAMED
         assert (await api.get(path + "/recordings/" + rid, headers=a)).content == WEBM
         other = await api.post("/api/submissions", headers=a, json=CAR)
         assert (await api.get("/api/submissions/" + other.json()["id"] + "/recordings/" + rid, headers=a)).status_code == 404
@@ -119,8 +144,14 @@ def test_recording_constraints_and_expiry(monkeypatch):
         monkeypatch.setattr(inspection, "enabled", lambda: True)
         assert (await api.post(path, headers=headers, content=b"not audio")).status_code == 415
         assert (await api.post(path, headers=headers, content=WEBM)).status_code == 415
+        envelope = {**a, "Content-Type": INDEXED}
+        for prefix in ([], [0, 0], [0, 65], [3, 1, 0, 1, 0], [0, 1, 0, 1, 40], [0, 1, 3, 133, 0],
+                       [0, 2, 0, 1, 1, 0, 0, 0], [0, 2, 0, 1, 1, 0, 1, 1]):
+            assert (await api.post(path, headers=envelope, content=bytes(prefix) + WEBM)).status_code == 400
+        assert (await api.post(path, headers=envelope, content=FRAMED[:8] + OGG)).status_code == 415
         monkeypatch.setattr(inspection_recordings, "MAX_BYTES", len(raw))
         assert (await api.post(path, headers=headers, content=raw + b"x")).status_code == 413
+        assert (await api.post(path, headers=envelope, content=FRAMED[:8] + raw + b"x")).status_code == 413
         clip = (await api.post(path, headers=headers, content=raw)).json()
         rid = clip["id"]
         assert (await api.get(PATH + "/" + rid, headers=a)).content == raw

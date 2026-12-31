@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import os
 
+from core import aws_development as dev
+
 # group: where it sits in the topology (clients -> edge -> app -> data -> providers). measured_by: the providers
 # (core.ops_telemetry.PROVIDERS names) whose measured calls give the service its status.
 CATALOGUE: tuple[dict, ...] = (
@@ -77,4 +79,33 @@ def topology(statuses: dict[str, dict]) -> dict:
                       **({"providers": s["measured_by"]} if s.get("measured_by") else {}),
                       **({"needs": s["needs"]} if status == "planned" else {})})
     edges = [{"from": s["id"], "to": d} for s in CATALOGUE for d in s["depends_on"]]
+    if dev.active():
+        evidence = dev.evidence()
+        labels = {"api": "FastAPI · AWS Cape Town", "edge": "Cloudflare Tunnel", "database": "RDS · PostgreSQL 18",
+                  "storage": "Cloudflare R2 · primary", "replication": "Streaming replica · not configured",
+                  "secondary_host": "Railway · cold recovery", "backups": "S3 Cape Town and Neon Frankfurt",
+                  "email": "Email · test recipient only", "push": "Device delivery · paused"}
+        for node in nodes:
+            node["name"] = labels.get(node["id"], node["name"])
+            if node["id"] in ("secondary_host", "replication", "push"):
+                node.update(status="planned", source="No automatic failover" if node["id"] != "push" else "Push delivery disabled")
+            if node["id"] == "edge":
+                node.pop("needs", None)
+                node.update(status="failed" if evidence.get("tunnel") is False else "unknown",
+                            source="Tunnel process running · zone metrics unavailable" if evidence.get("tunnel")
+                            else "Check the Cloudflare Tunnel service")
+            if node["id"] == "backups":
+                node.pop("needs", None)
+                node.update(status="degraded" if evidence.get("matched") else "unknown",
+                            source="See Backup NOC for readback and restore times. Manual recovery only.")
+        for identifier, name, group, field in (
+            ("operations_db", "RDS · Operations", "data", None), ("valkey", "Valkey · TLS", "data", None),
+            ("lago", "Lago · test billing", "app", "lago"), ("market", "Market worker", "app", "market"),
+            ("notifications", "Test notifications", "app", "notifications")):
+            up = evidence.get(field)
+            nodes.append({"id": identifier, "name": name, "group": group,
+                          "status": "failed" if up is False else "unknown",
+                          "source": "Process running · check workload separately" if up else
+                          "Check service and telemetry" if field else "Check the API readiness and Operations store"})
+            edges.append({"from": "api", "to": identifier})
     return {"nodes": nodes, "edges": edges}

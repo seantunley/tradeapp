@@ -27,7 +27,7 @@ Issue #862. Built in seven PRs, all merged to `main` on 12 December 2026:
 | Subscription | One monthly subscription per payer, amount set by an admin. Pro-rata by day when a client starts or stops mid-month. |
 | Billable items | One item per report (owner, 23 December 2026, #1479): ownership history, accident and claims history, service history, spec data (factory options and VIN decodes, code `vin_report`), finance history, tyres and recall analysis, and the Trust Report fee (code `trust_report`). Flexible: each item can be switched on or off and has an admin's rand price and credit price. |
 | Credits | Prepaid credits per payer (owner, 23 December 2026, #1479). Bought as an admin's bundles on a tax invoice, and added only when the invoice is paid. Used first, automatically, when an item's credit price is above 0 and the balance covers all of it; never part-paid, never for the subscription, never expiring. Section 12. |
-| Trust Report | Charged once per car: the first full Trust Report built for the car's own dealership. Later downloads, the other versions, and the covering dealers' copy are free. |
+| Trust Report | Charged once per car: the first full Trust Report built for the car's own dealership. Later downloads, the other versions (a Dealer File with external covers included, #1635), and the covering dealers' copy are free. |
 | Who pays | Set per client: a dealer group pays for all its dealerships, or each dealership pays for itself. A dealership in no group pays for itself. |
 | Prices | Set in the admin cockpit, per item and for the subscription, with per-client prices if needed. No price is fixed in code. |
 | VAT | 15%, tax invoices with TradeAPP's and the client's VAT numbers. |

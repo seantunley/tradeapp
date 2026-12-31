@@ -955,6 +955,10 @@ async def verify(db, limit: Optional[int] = None, *, anchor: Optional[str] = Non
     # while this runs without it ever seeing half of what they did (a seal without its checkpoint, an entry removed
     # but its seal not yet marked), which would read as tampering that never happened.
     async with docstore._pooled(pool) as conn, conn.transaction(isolation="repeatable_read", readonly=True):
+        # Capture the immutable observation before the first query fixes the PostgreSQL snapshot.
+        # A concurrent seal can commit while this query awaits its result. Keep that newer
+        # evidence for the next check, since this snapshot may legitimately predate it.
+        seen = _SEEN.get(db._schema)
         raw_cp = await conn.fetchval(f"SELECT raw FROM {db[CHECKPOINT]._tbl} WHERE _id = $1", _KEY_PREFIX + "head")
         cp = docstore._load(raw_cp) if raw_cp is not None else None
         unkeyed_through = int((cp or {}).get("unkeyed_through") or 0) if (cp or {}).get("kid") else None
@@ -966,7 +970,6 @@ async def verify(db, limit: Optional[int] = None, *, anchor: Optional[str] = Non
             previous, expected_n, after_seq = before["chain"], int(before.get("n") or 0) + 1, edge["seq"]
             incomplete.append(f"only the newest {limit} of {total} seals were checked")
         head = by_anchor = at_seen = None
-        seen = _SEEN.get(db._schema)
         want_n = int(anchor.split(":", 1)[0]) if anchor and anchor.split(":", 1)[0].isdigit() else None
         while True:
             rows = await conn.fetch(f"SELECT seq, raw FROM {seals._tbl} WHERE seq > $1 ORDER BY seq LIMIT 1000", after_seq)

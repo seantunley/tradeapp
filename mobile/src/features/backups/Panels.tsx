@@ -53,7 +53,7 @@ export function Facts({ pairs }: { pairs: [string, React.ReactNode][] }) {
     </div>
   );
 }
-function Metric({
+export function Metric({
   title,
   icon,
   note,

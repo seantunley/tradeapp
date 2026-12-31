@@ -4,7 +4,7 @@ account or the API budget:
     quotas      calls per hour per user, per dealership and overall, counted in the database (`ai_usage`, one
                 row per scope and hour), so every server shares them. AI_LIMIT_USER_HOUR, AI_LIMIT_DEALERSHIP_HOUR,
                 AI_LIMIT_TOTAL_HOUR override the defaults.
-    in flight   at most MAX_IN_FLIGHT calls at once in this server; more are refused, not queued.
+    in flight   at most MAX_IN_FLIGHT short calls here. Live sessions use their own shared reservations.
     breaker     after BREAK_AFTER consecutive failures a provider is paused for BREAK_SEC; a 429 pauses it for
                 the provider's Retry-After (capped). Calls during a pause fail at once, without retries.
 
@@ -31,7 +31,7 @@ KEEP_HOURS = 48
 
 # Dedicated development inspection budgets; never consume the existing text/disc quota.
 # Long-running searches have their own hourly counters, slots and breaker.
-# Live photo, condition and voice calls continue to share two of the four global slots.
+# Photo and condition calls share two of the four short-request slots.
 RECON_RESEARCH = "recon_research"
 INSPECTION_LIMITS = {"inspection_api": (90, 360, 1800), "inspection_voice": (6, 24, 120),
                      RECON_RESEARCH: (90, 360, 1800)}
@@ -80,13 +80,17 @@ async def admitted(provider: str, user_id: Optional[str], dealership_id: Optiona
         raise AiUnavailable(f"the AI provider is paused after repeated failures or a usage limit; it is retried "
                             f"automatically after {(in_sast(state['open_until']) or in_sast(time.time())):%H:%M} SAST.")
     pool = None
-    if provider in INSPECTION_LIMITS:
+    # Voice already owns a cross-worker slot before provider setup. Still enforce its breaker and
+    # hourly quotas. A simultaneous start must not crowd out a dealer finishing their inspection.
+    voice = provider == "inspection_voice"
+    if provider in INSPECTION_LIMITS and not voice:
         pool = RECON_RESEARCH if provider == RECON_RESEARCH else "live"
-    if _in_flight >= MAX_IN_FLIGHT or (pool and _inspection_in_flight[pool] >= MAX_INSPECTION_IN_FLIGHT):
+    if not voice and (_in_flight >= MAX_IN_FLIGHT or (pool and _inspection_in_flight[pool] >= MAX_INSPECTION_IN_FLIGHT)):
         raise AiUnavailable("too many AI requests are running right now. Try again in a moment.")
     if pool:
         _inspection_in_flight[pool] += 1
-    _in_flight += 1  # reserved now, released in finally whatever happens below
+    if not voice:
+        _in_flight += 1
     try:
         hour = int(time.time() // 3600)
         if hour != _pruned_hour:
@@ -95,7 +99,8 @@ async def admitted(provider: str, user_id: Optional[str], dealership_id: Optiona
         await _reserve(user_id, dealership_id, hour, provider)
         yield
     finally:
-        _in_flight -= 1
+        if not voice:
+            _in_flight -= 1
         if pool:
             _inspection_in_flight[pool] -= 1
 

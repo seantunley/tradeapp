@@ -1,3 +1,4 @@
+import { capeDev } from "../cape";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
 import { Linking, Pressable, Text, View } from "react-native";
@@ -61,8 +62,8 @@ export function ControlsView({ openView }: { openView: (view: string) => void })
           ))}
         </Card>
         <Card title="Restart, roll back or scale" style={wide ? { flex: 2 } : undefined}
-          hint="These are done on Railway, where the API runs. The console holds no Railway access that could redeploy it.">
-          {d.railway ? (
+          hint={capeDev ? "Use the AWS development deployment in Cape Town. Check readiness after a rollback." : "These are done on Railway, where the API runs. The console holds no Railway access that could redeploy it."}>
+          {capeDev ? <Text style={s.hint}>Keep the fallback site isolated. Verify database recovery before switching traffic.</Text> : d.railway ? (
             <View style={{ gap: 8, alignItems: "flex-start" }}>
               {d.railway.environment ? <Text style={s.meta}>{"Environment: " + d.railway.environment}</Text> : null}
               <Button testID="ops-railway-deployments" icon="open-outline" label="Deployments: restart or roll back"

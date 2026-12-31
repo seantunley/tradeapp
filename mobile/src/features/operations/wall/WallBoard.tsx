@@ -1,3 +1,4 @@
+import { capeDev } from "../cape";
 import React from "react";
 import { formatClock, formatDateTime, formatSpan, parseTime } from "../model";
 import { Icon, type Glyph } from "./Icon";
@@ -102,10 +103,10 @@ function Metrics({ w, open }: Props) {
       {stat(
         "edge",
         "Cloud",
-        "Cloudflare Worker",
-        cf ? count(cf.requests) : op?.status === "not_configured" ? "Off" : "—",
+        capeDev ? "Cloudflare Tunnel" : "Cloudflare Worker",
+        capeDev ? "—" : cf ? count(cf.requests) : op?.status === "not_configured" ? "Off" : "—",
         cf ? "req" : "",
-        edgeOld
+        capeDev ? "Zone analytics unavailable" : edgeOld
           ? "Last read unavailable or old"
           : cf
             ? count(cf.errors) + " errors · 15 min"

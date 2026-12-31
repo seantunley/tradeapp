@@ -1,8 +1,16 @@
 # Security NOC and incident replay
 
+## Development hosting on 31 December 2026
+
+The current request path is the Cloudflare zone and Tunnel followed by the private Cape Town gateway. Security events and signed audit checks remain available. The API reads Cloudflare zone analytics for the single proxied development hostname. The Worker feed is retired here. The AI & automation panel counts selected crawler names. No samples means a successful empty read. Needs setup means the configuration is incomplete. An unavailable reading means a provider read failed. A visit to an unregistered backup path triggers decoy protection. Use the documented readiness endpoint for automated probes. Only named development users can use the existing MFA exception. Production startup rejects that mode.
+
+[Current architecture, verification and recovery](aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 ## Identity and scope
 
-TradeAPP Engineering owns `security-noc`. This reference covers the implementation for #1053 based on Operations revision `7c6264140d502bb76d249a89599bac5ae19ed80b` in #1052. It merged in #1059. Hosted coverage, configuration and provider permissions remain unverified. The existing Security console retains investigation and enforcement.
+TradeAPP Engineering owns `security-noc`. This reference covers the implementation for #1053 based on Operations revision `7c6264140d502bb76d249a89599bac5ae19ed80b` in #1052. It merged in #1059. The dated development note above records current coverage. Confirm the host and provider permissions separately for any other environment. The existing Security console retains investigation and enforcement.
 
 ## Architecture
 
@@ -73,6 +81,8 @@ flowchart TD
  C --> D[Live admin wall]
  D --> E[Audit integrity panel]
 ```
+
+**Investigating a failed reading (#1663).** Preserve the original finding and record the last check time in SAST. Compare the newest seal known at the start of the check with that database snapshot. Review the guard, signatures, checkpoint and independent evidence. Concurrent sealing can finish while the snapshot is being read. Always investigate a discrepancy, even if a later check succeeds. A separate diagnostic process cannot update the running API’s last verification. Local only means that this server has no independent comparison configured. Never replace an existing trust root to clear a warning.
 
 The [verifier](../../backend/core/audit_integrity.py) retains six comparison attempts per process. Five verified upload timestamps and seal numbers are reconstructed from the existing object listing after a confirmed comparison. An unchanged comparison never refreshes the upload timestamp. An uncertain publication leaves the previous verified upload visible. A mismatch requires preserving both histories. Review the critical finding before intervening.
 

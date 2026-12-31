@@ -1,5 +1,13 @@
 # Testing and quality assurance
 
+## Cape Town development checks on 31 December 2026
+
+The [development workflow](../../.github/workflows/ci.yml) builds the new origin by default. Validate both public URLs, the development site's public Turnstile key and secure web sessions. Pull requests carry no publication credentials. Only a manually requested main build with the two recovery switches enabled can retain an export for the former gateway. Test a rejected origin and a missing site identifier before approving a release. Keep the commercial build separate.
+
+Run `python3 -m unittest discover -s infrastructure/aws-development -p 'test_*.py'` and `node --test infrastructure/aws-development/redirect.test.mjs`. CI includes both commands. The [uptime tests](../../infrastructure/aws-development/test_uptime.py) run both workflow steps against local HTTP and GitHub fixtures. They cover a service outage during a drill alert, partial recovery, human comments, unchanged checks and closure. The development boundary suite checks that an intentional billing pause excludes only Lago. The candidate gate test replaces process execution. Run [the queue regression](../../backend/tests_docstore/test_alerts.py) on a disposable PostgreSQL database. Require one match, one owed audit event and no attempts on an imported job. The [export tests](../../infrastructure/aws-development/test_webcopy.py) cover altered bytes, a changed deployment, stale evidence, private files, symbolic links and failed copies. The redirect tests cover navigation and rejection of writes. Use a disposable database for the [development boundary tests](../../backend/tests_docstore/test_aws_development.py). The dashboard's recovery claim requires an actual readback and isolated drill. Check the four database restores, billing Redis, every R2 object and the public export against the [operating procedure](../modules/aws-development.md). A working readiness endpoint alone cannot establish a signed-in dealer journey.
+
+## Earlier reference
+
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **Living reference — v3.0 | 2026-12-09**  
@@ -570,6 +578,10 @@ A draft push costs `secrets` plus three one-minute summary jobs on GitHub's runn
 ## Dealer API latency checks (#1306)
 
 CI serialises the market burst and authenticated journey tests to reduce interference from concurrent integration tests. The nearest-rank p95 uses at least twenty successful samples. The gate rejects missing measurements, failures and results at or above the threshold. The negative fixture proves a deliberately slow market sample fails. Device timing remains a separate release exercise.
+
+## Ava controls and performance checks (#1639)
+
+Exercise [concurrent admissions and settings rollback](../../backend/tests_docstore/test_ava_platform.py), [single-job estimates](../../backend/tests_docstore/test_inspection_live.py), [dealer isolation](../../backend/tests_docstore/test_ava_learning.py) and [recording navigation](../../mobile/__tests__/recordingTopics.test.tsx). Verify on a device that camera permission is separate from microphone access, stopping releases the camera and a decline leaves the inspection usable. Inspect an older clip with no bookmarks and a newly indexed clip under both switch states. Compare estimated usage with provider evidence before using the dashboard for forecasts. The configured session cap is an admission limit, not a measured throughput result.
 
 ## Guided inspection release acceptance (#1352)
 

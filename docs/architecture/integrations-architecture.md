@@ -1,5 +1,13 @@
 # External integrations and failure handling
 
+## Development hosting on 31 December 2026
+
+The development API alone reads the six Kredo, OutVIN and inspection settings from its protected development configuration. Callback HMAC verification stays mandatory. The public voice trial has separate credentials and limits. A provider TLS check confirms the network path only. Live supplier acceptance and paid usage require separate evidence.
+
+[Current architecture, verification and recovery](../modules/aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **Living reference — v3.0 | 2026-12-09**  
@@ -610,7 +618,9 @@ No supplier or outside service is called when a person is moved, or when an appl
 
 The [voice request](../../backend/routes/inspection.py) includes the language policy and a small set of local closing and navigation phrases (#1556). Guided and Note-Taker modes use their existing audio connection. Personalised sessions include an optional first name or nickname, vehicle year, make and model and speech preferences (#1634). The browser can send the time-of-day salutation as a silent instruction. The voice service receives no separate profile or valuation report request. Translation happens in the final extraction request, with no second supplier, language lookup or automatic retry. Unrecognised descriptions go to manual review. Audio storage and playback stay independent.
 
-Inspection uses separate atomic hourly counters in the existing ai_usage collection. Default fixed beta budgets for photo/condition requests are 90 per user, 360 per dealership and 1,800 overall; voice starts have 6/24/120 respectively. Existing text and disc quota keys and environment defaults are unchanged. At most two of the four shared in-flight request slots can be used by inspection startup/text/photo calls; ongoing WebRTC supervision retains its separate local two-session cap. No schema change or new variable. The counters count admitted attempts, not successful vehicles.
+Hourly limits count admitted attempts in `ai_usage`. Photo and condition work allows 90 starts per user, 360 per dealership and 1,800 overall. Voice allows 6, 24 and 120 respectively. Photo and condition requests can use two of the four short-request slots. [Live admission](../../backend/services/ava_sessions.py) uses separate shared reservations across workers.
+
+The [live sideband](../../backend/services/inspection_live.py) accepts only a recent explicit repair question for one supported job. It permits up to six distinct delegations per session with one outstanding lookup. The server supplies an aggregate estimate and confidence through the existing live connection without starting a paid search. Video frames travel over a separate optional WebRTC track to the provider. The recording mix remains audio only.
 
 
 The automatic ownership re-order verification projects only the fields used by derivation and its dispatch fence (including legacy inline PDF where present). Transient verification failures use a persisted 1, 2, 4, then 8 minute backoff, clamped to the original 30-minute ceiling. No backoff authorises a supplier request; a fresh successful derivation is still mandatory.

@@ -1,5 +1,13 @@
 # File and media architecture
 
+## Development hosting on 31 December 2026
+
+Private R2 is the primary object store for Cape Town development. The backup job seals media alongside point-in-time database dumps. Check live and trash references as well as hashes before diagnosing a missing file. An unreferenced encrypted ownership PDF can disappear in a normal sweep. Keep earlier archives intact.
+
+[Current architecture, verification and recovery](../modules/aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **Living reference — v3.0 | 2026-12-09**  
@@ -145,7 +153,7 @@ Failures and cancellation drain started calls before releasing the sweep lock. A
 | Thumbnail | 480 px |
 | Upload wait/queue | 10 s / 16 |
 | R2 concurrency | 8 per store, 5 s connect, 30 s read, 3 attempts |
-| STORED_DOCUMENTS_ENABLED / limits | versioned PDFs; see reporting reference. The kind `profit` is retired (#833): its stored rows are kept, and no code builds or serves one |
+| STORED_DOCUMENTS_ENABLED / limits | versioned PDFs; see reporting reference. The newest kept version that matches is read and served, and a version that doesn't match is never read (#1649). The kind `profit` is retired (#833): its stored rows are kept, and no code builds or serves one |
 
 R2 object names contain namespace/kind/content hash, not customer names. AES-256-GCM associated data binds object name; access through API not public R2. Photo response private,no-cache and ETag/304 after permission revalidation. Railway names for R2 pair, endpoint, bucket, media mode and off-record flag returned; actual Railway values and Cloudflare bucket settings unknown. Historical migration evidence corroborated EU storage; details private. This is historical copy evidence, not a live object inventory. See detailed Cloudflare reference for endpoint, checks and recovery.
 

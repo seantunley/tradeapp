@@ -617,10 +617,14 @@ def test_two_slow_searches_leave_live_inspection_slots_available(monkeypatch):
             with pytest.raises(rr.AiUnavailable, match="too many"):
                 async with guard.admitted("recon_research", "a", "d"):
                     pytest.fail("A third search was admitted")
-            async with guard.admitted("inspection_api", "a", "d"), guard.admitted("inspection_voice", "a", "d"):
-                with pytest.raises(rr.AiUnavailable, match="too many"):
-                    async with guard.admitted("openai_api", "a", "d"):
-                        pytest.fail("Global cap exceeded")
+            # Two searches and two short requests fill the shared pool. Voice
+            # uses its own reservation and must leave that pool at capacity.
+            async with guard.admitted("inspection_api", "a", "d"), guard.admitted("openai_api", "a", "d"):
+                async with guard.admitted("inspection_voice", "a", "d"):
+                    assert guard._in_flight == guard.MAX_IN_FLIGHT
+                    with pytest.raises(rr.AiUnavailable, match="too many"):
+                        async with guard.admitted("openai_api", "a", "d"):
+                            pytest.fail("Global cap exceeded")
         finally:
             release.set()
             await asyncio.gather(*jobs)

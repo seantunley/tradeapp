@@ -15,6 +15,7 @@ import re
 from datetime import datetime, timezone
 from typing import Optional
 
+from core import aws_development
 from core.auth import WITHOUT_PHOTOS
 from core.db import db
 
@@ -96,11 +97,11 @@ def _whatsapp_account() -> tuple:
 
 
 def whatsapp_off(user: dict) -> Optional[str]:
-    """Why WhatsApp can't reach this dealer, in the words they are shown; None when it can (#1613). The same two checks
-    a WhatsApp alert is skipped by, so the app never offers, or shows as on, a channel that sends nothing."""
-    if not all(_whatsapp_account()):
+    """Use the same availability check on screen and immediately before the provider request."""
+    digits = _whatsapp_number(user)
+    if not all(_whatsapp_account()) or not aws_development.allowed("whatsapp", digits):
         return "WhatsApp alerts aren't available yet."
-    if not _whatsapp_number(user):
+    if not digits:
         return "WhatsApp needs a mobile number on your account. Contact TradeApp support to add one."
     return None
 

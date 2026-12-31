@@ -1,5 +1,13 @@
 # Disaster recovery and restoration runbook
 
+## Development hosting on 31 December 2026
+
+The source of truth for development writes is Cape Town. The daily job keeps encrypted copies in AWS and Neon Frankfurt. A separate restore verifies four databases, Lago Redis and every file hash. Railway Amsterdam retains a cold copy and requires manual recovery. Restore recent data and fence the prior writer before routing dealers. Production failover and recovery time have not been demonstrated. Check weekly drill freshness separately from archive age. The [operator receipts](../modules/aws-development.md#independent-recovery-evidence) for key custody and cold recovery expire independently. A clean host rebuild remains open under [#1657](https://github.com/seantunley/tradeapp/issues/1657).
+
+[Current architecture, verification and recovery](../modules/aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 ## Give Cover vehicle details (#1454)
 
 The Give Cover change uses existing tables and requires no data migration. After rollback, older cards omit the opening revision and the phone waits for live detail. During recovery compare [the combined read and ordinary cursors](../../backend/tests_docstore/test_cover_opening.py) with synthetic data. Confirm that a withdrawn vehicle is refused, certificate access follows the current offer and repeated view writes leave a single audited record.
@@ -156,7 +164,7 @@ EU-jurisdiction destination historically corroborated; details private. Recover 
 
 After an interrupted batch, restore database references and sealed objects together. [Photo writes](../../backend/core/photo_store.py) for uploads, submissions and re-submissions first record a short-lived hold row in `photo_uploads` (id `hold-…`) under the sweep lock, then store the files with no lock held, then take the lock again only to swap the references and delete the hold (#923). Every sweep keeps the keys a hold names, so files written during an interruption survive until the hold expires. A failed write releases its hold. If a hold has expired before the swap, the write stores its files under the lock as before. Recovery checks and the R2 certification snapshot skip hold rows, so a restore taken mid-write may contain a hold that simply expires. A database rollback can still leave unreferenced physical objects in private storage. Use the existing reference-aware sweep after reconciliation. A key may also belong to another record, a staged upload or a trashed car.
 
-Verify both a fresh build and a stored download against synthetic media. A stored PDF can pass its integrity check without reading any source images. A fresh build on the manifest path also checks the referenced originals. Investigate a missing or mismatched original before treating the recovery as complete. The profit analysis PDF is gone (#833), but stored copies of it that already exist stay in `stored_documents` rows, and nothing serves them.
+Verify both a fresh build and a stored download against synthetic media. A stored PDF can pass its integrity check without reading any source images. A download can serve any kept version whose fingerprint matches, not only the latest, so check the older versions of a car too (#1649). A fresh build on the manifest path also checks the referenced originals. Investigate a missing or mismatched original before treating the recovery as complete. The profit analysis PDF is gone (#833), but stored copies of it that already exist stay in `stored_documents` rows, and nothing serves them.
 
 ## Restoring an independently anchored trail
 
