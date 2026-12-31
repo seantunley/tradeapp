@@ -72,6 +72,10 @@ The certificate downloads as `TradeApp_Cover_Certificate_<reference>.pdf`, from 
 
 [CoverCar](../../mobile/src/redesign/give/CoverCar.tsx) passes the car's name, mileage and first photo to the AutoTrader and WeBuyCars listings, which show where this car would fit among the adverts. The dealer uses it to judge what the car could retail for before pricing a cover. It shows no price for the car, fills in nothing on the cover form and says it isn't a suggested selling price or cover. It uses only what the page has already loaded, and the certificate, its permissions and its content don't change. The rules are in the [frontend architecture](../architecture/frontend-architecture.md), "Where a car fits in the market listings".
 
+## External covers in the owner's Dealer File (#1635)
+
+The owner's internal Dealer File can list external covers, for managers of the car's dealership. A Cover Certificate never does: it is built without them, and its route takes no option for them.
+
 ## Revision history
 
 | Date | Change |

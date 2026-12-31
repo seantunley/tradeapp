@@ -432,7 +432,7 @@ derivative doesn't say it, and the catalogue's production years are left out. Se
 
 ## Trust Report builder for the owning dealership (#940)
 
-`VehicleRedesign` mounts `OwnerTrustReport` above both layouts, keyed by vehicle. The report starts with both extras off. Readiness uses the current vehicle, condition, photos and ownership report. Covers use the existing count and, when the list is complete, the highest open cover by the vehicle page's own rule, so a declined or closed price is never shown as the highest. No report order or PDF request runs when options open or change. Waiting for ownership history blocks generation.
+`VehicleRedesign` mounts `OwnerTrustReport` above both layouts, keyed by vehicle. The report starts with every extra off. Readiness uses the current vehicle, condition, photos and ownership report. Covers use the existing count and, when the list is complete, the highest open cover by the vehicle page's own rule, so a declined or closed price is never shown as the highest. Managers of the car's dealership also get an External Covers switch (#1635). It uses the external covers the vehicle page has already read, and is disabled with the reason while the car has none or they couldn't be read. Either covers switch makes the report the internal Dealer File. No report order or PDF request runs when options open or change. Waiting for ownership history blocks generation.
 
 Only users with My Offer edit permission can add a missing offer here. Saving sends `dealer_offer_zar` and `offer_if_absent` to the deal handler. Change an existing offer on the vehicle page. A saved R0 is read-only and cannot be included in a report until the amount is positive. A successful save selects Purchase Offer. A failed save preserves the draft. The buy-in never substitutes for My Offer.
 
@@ -1507,8 +1507,9 @@ The [Trust Report builder](../../mobile/src/redesign/vehicle/OwnerTrustReport.ts
 
 - **Rows.** Accident, Tyres and recall analysis, Ownership, Spec data, Finance history and Service history, each with the shared switch.
   - A report the car can't have is disabled, with its reason in place of its description.
-  - An included report, or one on its way, is ticked and locked, with "Included in this Trust Report" or "On its way".
-  - **Run all** ticks every open row.
+  - A report the car has is ticked, with "Included in this Trust Report". Switched off (#1649), it reads "Left out of this PDF" and its code goes to the PDF route as `leave_out`. The choice lasts while the builder is open and is never stored.
+  - One on its way is ticked and locked, with "On its way".
+  - **Run all** ticks every open row and switches every report the car has back on.
 - **No prices.** The panel shows none.
 - **Generate.** With ticks, the button reads "Order and generate PDF". It posts the ticks, refreshes the car and its ownership wait, and opens the preview only once nothing is arriving and nothing failed.
   - A row's error shows under it, in the server's words.
