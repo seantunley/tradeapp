@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en-ZA" class="{{theme}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
+<meta name="robots" content="{{robots}}">
+<meta name="theme-color" content="#0A0A0A">
+<link rel="canonical" href="{{canonical}}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="TradeApp">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{description}}">
+<meta property="og:url" content="{{canonical}}">
+<meta property="og:locale" content="en_ZA">
+<meta property="og:image" content="https://tradeapp.co.za/assets/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A white Hilux with a price written on the windscreen. What did your last bad trade-in cost you?">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/assets/schibsted.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css">
+<script src="/assets/site.js" defer></script>
+{{facts}}
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+<header class="bar" id="bar">
+  <a class="logo" href="/" aria-label="TradeApp. Get Cover, Give Cover. Home">
+    <img src="/assets/logo.svg" width="207" height="52" alt="">
+  </a>
+  <nav class="links" aria-label="Main">
+    <a href="/#get-cover">Get cover</a>
+    <a href="/#give-cover">Give cover</a>
+    <a href="/#ava">Ava</a>
+    <a href="/#price">Price</a>
+    <a href="/features/">Features</a>
+    <a href="/support/">Support</a>
+  </nav>
+  <a class="btn" href="{{app}}/login">Sign in</a>
+  <a class="btn main wide-only" href="{{app}}/register">Request access</a>
+  <button class="burger" popovertarget="menu" aria-label="Menu"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+</header>
+<nav class="menu" id="menu" popover aria-label="Menu">
+  <a href="/#get-cover">Get cover</a>
+  <a href="/#give-cover">Give cover</a>
+  <a href="/#ava">Ava</a>
+  <a href="/#price">Price</a>
+  <a href="/features/">Features</a>
+  <a href="/support/">Support</a>
+  <a href="/contact/">Contact</a>
+  <a href="{{app}}/register">Request access</a>
+</nav>
+<main id="main" tabindex="-1">
+{{body}}
+</main>
+<footer class="foot">
+  <div class="foot-brand">
+    <a href="/" aria-label="TradeApp home"><img src="/assets/logo.svg" width="239" height="60" alt="TradeApp. Get Cover, Give Cover." loading="lazy"></a>
+    <p>For verified motor dealers in South Africa.</p>
+  </div>
+  <nav aria-label="TradeApp">
+    <h2>TradeApp</h2>
+    <a href="/what-is-cover/">What is cover?</a>
+    <a href="/#price">Price</a>
+    <a href="/features/#trust-report">Trust Report</a>
+    <a href="/features/#trading-desk">Trading desk</a>
+    <a href="/features/">Everything it does</a>
+  </nav>
+  <nav aria-label="Dealers">
+    <h2>Dealers</h2>
+    <a href="{{app}}/login">Sign in</a>
+    <a href="{{app}}/register">Request access</a>
+    <a href="/support/">Support and FAQs</a>
+    <a href="/contact/">Contact</a>
+  </nav>
+  <nav aria-label="Legal">
+    <h2>Legal</h2>
+    <a href="/privacy/">Privacy policy</a>
+    <a href="/terms/">Terms and conditions</a>
+    <a href="/trust-report-terms/">Trust Report terms</a>
+    <a href="/cookies/">Cookies</a>
+    <a href="/access-to-information/">Access to information</a>
+    <a href="/credits/">Photo and font credits</a>
+  </nav>
+  <div>
+    <h2>Talk to us</h2>
+    <a href="tel:{{phoneLink}}">{{phone}}</a>
+    <a href="https://wa.me/{{whatsapp}}">WhatsApp</a>
+    <a href="mailto:{{email}}">{{email}}</a>
+    <p>{{hoursLines}}</p>
+  </div>
+  <p class="small">© {{year}} TradeApp. Cover is the price another dealer will pay for a car. It isn’t insurance. TradeApp doesn’t buy cars or set their prices.</p>
+</footer>
+</body>
+</html>
