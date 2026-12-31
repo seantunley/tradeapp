@@ -6,6 +6,14 @@ The Cape Town deployment reads a one-minute host observation through [the develo
 
 [Current architecture, verification and recovery](aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
 
+### Cape Town overview
+
+On desktop, open **Backup NOC → Overview**. The [Cape Town route adapter](../../mobile/src/features/backups/CapeMap.tsx) supplies the existing [interactive map](../../mobile/src/features/backups/BackupMap.tsx) with the same receipt used by the status page. Select a route for its evidence or use **Needs attention** to narrow the map. In manual mode, use **Refresh**. No provider requests are made by opening a route.
+
+The first six paths describe parts or destinations of one combined archive. **Captured** means the archive passed readback on both sides within the warning limit. It does not prove an individual file can be restored. The web release and key kit have independent checks. Railway in Amsterdam requires a separate manual rehearsal. Expired observations and failed reads remove current indicators. A weekly drill can precede a newer archive. Confirm the exact recovery point before use.
+
+**Status** lists the underlying services. **Recovery points** distinguishes the last recorded copy from the isolated drill. The 14-day strip uses SAST dates from recorded successful Cape Town copy and restore events. Missing receipts appear in grey. A day can have a successful receipt and a subsequent failure. Always inspect current alerts and the logs. The inherited copy, retry, repair and restore actions target the former deployment and remain unavailable in this view. Use the [recovery procedure](aws-development.md#recovery-procedure).
+
 ## Earlier reference and implementation details
 
 Version 1.0 · 15 December 2026 · [#1168](https://github.com/seantunley/tradeapp/issues/1168) · Development implementation under review. The base is #1164 on top of #1160. The dashboard ships disabled. There is no claim of a deployed schedule, provisioned reader or retained point.

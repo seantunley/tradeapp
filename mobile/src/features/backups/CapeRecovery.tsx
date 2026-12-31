@@ -4,7 +4,7 @@ import { type Summary, bytes, when } from "./model";
 export type CapeReport = {
   at?: number; copy?: number; restore?: number; bytes?: number; media?: number;
   timer?: boolean; matched?: boolean; restore_failed?: boolean; last_failed?: boolean;
-  kit_verified?: boolean; railway_verified?: boolean;
+  db_backup?: boolean; ops_backup?: boolean; web_verified?: boolean; kit_verified?: boolean; railway_verified?: boolean;
 };
 
 export function CapeRecovery({ s, paused }: { s: Summary; paused: boolean }) {
@@ -22,6 +22,7 @@ export function CapeRecovery({ s, paused }: { s: Summary; paused: boolean }) {
     ["Isolated restore", time(c.restore), !fresh ? "Unconfirmed" : c.restore_failed ? "Drill failed" :
       !recent ? "No verified drill in seven days" : matched && c.copy && c.restore && c.restore >= c.copy ?
         "Weekly drill current · recorded after this copy" : "Weekly drill current · latest copy unconfirmed"],
+    ["Web frontend", "Cape Town", fresh && c.web_verified ? "Release restore verified" : "Release restore unconfirmed"],
     ["Configuration and keys", "Independent custody", fresh && c.kit_verified ? "Drill verified" : "Drill unconfirmed"],
     ["Cold recovery", "Railway · Amsterdam", fresh && c.railway_verified ?
       "Drill verified · manual activation" : "Drill unconfirmed · manual activation"],

@@ -23,6 +23,20 @@ export function responsePlan(s: Summary, alert: Alert) {
   const plan = (category: string, impact: string, evidence: string, next: string, verify: string) =>
     ({ category, impact, evidence, next, verify,
       color: severity === "critical" ? "red" : category === "Monitoring gap" || category === "Check due" ? "blue" : "amber" });
+  if (s.cape) {
+    const c = s.cape;
+    const checks: Record<string, string> = {
+      vault: "Confirm both archive readbacks and the age of the protected copy.",
+      restore: "Check all four databases, media hashes and billing Redis in an isolated restore.",
+      web: "Match the restored web files against the active Cape Town release.",
+      kit: "Verify independent key custody and record a configuration recovery drill.",
+      points: "Record a successful manual Railway rehearsal using the Frankfurt copy.",
+    };
+    return plan(severity === "gap" ? "Monitoring gap" : "Recovery risk",
+      source === "points" ? "Manual Railway recovery remains unconfirmed." : workload + " needs attention.",
+      "Observation · " + when(c.at) + " / Copy · " + when(c.copy) + " / Drill · " + when(c.restore),
+      action, checks[source] ?? "Refresh the overview and check the independent operations journal.");
+  }
   const last = "Last successful read · " + when(row?.success) + " SAST";
   if (source === "storage" || source === "requests") {
     const daily = source === "storage";

@@ -2,7 +2,8 @@
 /** Backup console (#1499): check times keep up with the pulse, and a missed reading never closes the limits form. */
 import React, { act } from "react";
 import { expect, jest, test } from "@jest/globals";
-import { Thresholds } from "@/src/features/backups/Controls";
+import { Investigate, Thresholds } from "@/src/features/backups/Controls";
+import { capeRoutes, capeState, CapeOverview, CapeDetails, CapePoints } from "@/src/features/backups/CapeMap";
 import { CapeRecovery, type CapeReport } from "@/src/features/backups/CapeRecovery";
 import { sheetWaits } from "@/src/features/backups/overview";
 import { withChecks, type Summary } from "@/src/features/backups/model";
@@ -82,6 +83,65 @@ test("a missed reading keeps the limits form and what was typed; only Save waits
     show(false);
     expect(hours()!.value).toBe("31");
     expect(button("Save thresholds").disabled).toBe(false);
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+});
+
+const receipt = { at: now, copy: now - 900, restore: now - 3600, matched: true, last_failed: false, restore_failed: false,
+  timer: true, media: 9, bytes: 123456, db_backup: true, ops_backup: true };
+const summary = { ...sample, cape: receipt };
+
+test("Cape routes distinguish readbacks from drills and reject stale, failed and incomplete evidence", () => {
+  const map = (update: CapeReport = {}, paused = false) => capeRoutes({ ...sample, cape: { ...receipt, ...update } }, paused);
+  expect(map().map(r => r.tone)).toEqual([...Array(6).fill("saved"), "review", "review"]);
+  expect(map({ at: now - 181, kit_verified: true }).every(r => r.tone === "unknown")).toBe(true);
+  expect(map({ at: now + 1 }).every(r => r.tone === "unknown")).toBe(true);
+  expect(map({}, true).every(r => r.tone === "unknown")).toBe(true);
+  expect(map({ web_verified: true })[6]).toMatchObject({ status: "Tested", at: undefined });
+  expect(map({ media: undefined })[2].tone).toBe("unknown");
+  expect(map({ ops_backup: false })[3].tone).toBe("unknown");
+  expect(map({ matched: false })[1].tone).toBe("unknown");
+  expect(map({ copy: now + 1 })[0].tone).toBe("unknown");
+  expect(map({ timer: false })[0].status).toBe("Timer off");
+  expect(map({ copy: now - 24 * 3600 })[0].status).toBe("Ageing");
+  expect(map({ copy: now - 26 * 3600 })[0].status).toBe("Stale");
+  expect(map({ last_failed: true })[0].status).toBe("Failed");
+  expect(capeState(summary, false).weekly).toBe(true);
+  expect(capeState({ ...sample, cape: { ...receipt, restore_failed: true } }, false).weekly).toBe(false);
+});
+
+test("Cape Town reuses the interactive map without former provider routes or controls", () => {
+  const host = document.body.appendChild(document.createElement("main"));
+  const root = createRoot(host);
+  const inspect = jest.fn();
+  const nav = { logs: jest.fn(), points: jest.fn(), inspect: jest.fn(), category: jest.fn(), alert: jest.fn() };
+  const routes = capeRoutes(summary, false);
+  try {
+    act(() => root.render(<CapeOverview s={summary} paused={false} routes={routes} nav={nav} inspect={inspect} />));
+    expect(host.querySelectorAll(".bm-wire")).toHaveLength(8);
+    expect(host.querySelectorAll(".bm-motion")).toHaveLength(6);
+    expect(host.textContent).toContain("RDS · Cape Town");
+    expect(host.textContent).toContain("Cloudflare R2 · primary");
+    expect(host.textContent).toContain("Neon · Frankfurt");
+    expect(host.textContent).toContain("Railway · Amsterdam");
+    expect(host.textContent).not.toMatch(/Neon · PostgreSQL|Railway · Redis|Test restore|Request backup/);
+    act(() => host.querySelector<HTMLButtonElement>(".bm-tile")!.click());
+    expect(inspect).toHaveBeenCalledWith("database");
+    act(() => host.querySelector<HTMLButtonElement>(".bm-chip.bm-bad")!.click());
+    expect(host.querySelectorAll(".bm-wire")).toHaveLength(2);
+    act(() => root.render(<CapeDetails id="database" s={summary} paused={false} routes={routes} nav={nav} />));
+    expect(host.textContent).toContain("Independent copy");
+    act(() => root.render(<CapePoints s={summary} paused={false} nav={nav} />));
+    expect(host.textContent).toContain("Restoration of this exact copy remains unconfirmed");
+    const a = { source: "web", id: null, problem: "AWS frontend restore unconfirmed",
+      action: "Check the released files", severity: "gap" };
+    act(() => root.render(<Investigate s={summary} a={a} apply={async () => {}} overview={nav.points}
+      retry={nav.points} logs={nav.points} check={async () => {}} />));
+    expect(host.textContent).toContain("Check the released files");
+    expect(host.textContent).toContain("active Cape Town release");
+    expect(host.textContent).not.toMatch(/GitHub recovery workflow|Recheck|Request snapshot/);
   } finally {
     act(() => root.unmount());
     host.remove();

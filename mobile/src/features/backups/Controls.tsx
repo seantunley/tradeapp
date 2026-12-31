@@ -65,7 +65,7 @@ export function Investigate({
   const [checking, setChecking] = useState(false);
   const [message, setMessage] = useState("");
   const plan = responsePlan(s, a);
-  const probe = probeFor(a.source);
+  const probe = s.cape ? undefined : probeFor(a.source);
   async function recheck() {
     if (!check || !probe || checking) return;
     setChecking(true);
@@ -92,9 +92,9 @@ export function Investigate({
       <div><b>Evidence · SAST</b><p>{plan.evidence}</p></div>
       <div className="callout"><b>First action</b><p>{plan.next}</p></div>
       <div><b>Confirm recovery</b><p>{plan.verify}</p></div>
-      {a.source === "web" && <a className="btn" target="_blank" rel="noopener noreferrer"
+      {!s.cape && a.source === "web" && <a className="btn" target="_blank" rel="noopener noreferrer"
         href="https://github.com/seantunley/tradeapp/actions/workflows/web-recovery.yml">Open GitHub recovery workflow ↗</a>}
-      {["vault", "preflight", "copy", "restore", "verify"].includes(a.source) &&
+      {!s.cape && ["vault", "preflight", "copy", "restore", "verify"].includes(a.source) &&
         <button className="btn" onClick={overview}>Open offsite diagnostics</button>}
       {check && probe && <button className="btn primary" disabled={checking} onClick={() => void recheck()}>
         {checking ? "Checking…" : "Recheck " + (labels[a.source] ?? "source")}
@@ -109,7 +109,7 @@ export function Investigate({
       >
         {a.ack ? "Acknowledged · " + a.ack.actor : "Acknowledge"}
       </button>
-      {canRetry &&
+      {!s.cape && canRetry &&
         (s.actions.retry ? (
           <button className="btn warnbtn" disabled={!!reason} onClick={retry}>
             Request snapshot

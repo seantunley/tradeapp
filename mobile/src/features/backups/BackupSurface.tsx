@@ -16,6 +16,7 @@ import { mapStyles } from "./mapStyles";
 import { Thresholds, Alerts, Confirm, Investigate } from "./Controls";
 import { BackupLogs, type Journal } from "./BackupLogs";
 import { CapeRecovery } from "./CapeRecovery";
+import { capeRoutes, CapeOverview, CapePoints, CapeDetails } from "./CapeMap";
 import { styles } from "./styles";
 
 const font = Asset.fromModule(require("../../../assets/fonts/schibsted-grotesk-latin.woff2")).uri;
@@ -132,9 +133,10 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onWall
   }, []);
   const { unavailable, paused } = overviewState(s, manual, failing, beat, clock / 1000);
   const snapshot = s && !manual ? { ...s, now: Math.max(s.now, beat ?? 0) } : s;
-  const live = snapshot && page === "overview" ? backupRoutes(snapshot, unavailable) : [];
+  const live = snapshot?.cape ? capeRoutes(snapshot, paused)
+    : snapshot && page === "overview" ? backupRoutes(snapshot, unavailable) : [];
   const finding = page === "overview" && s ? overviewFinding(s.alerts) : undefined;
-  const canPreview = !wall && live.some((r) => r.id === "media" && r.tone === "ok");
+  const canPreview = !s?.cape && !wall && live.some((r) => r.id === "media" && r.tone === "ok");
   // A preview belongs to one eligible reading. Discard it before rendering a changed map.
   const eligibleAt = canPreview && s ? s.now : null;
   if (previewAt !== null && previewAt !== eligibleAt) setPreviewAt(null);
@@ -197,7 +199,7 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onWall
   }
   const active =
     sheet?.type === "alert" ? s?.alerts.find((a) => a.source === sheet.item.source && a.id === sheet.item.id && a.problem === sheet.item.problem) : null;
-  const performance = snapshot && page === "overview" && !showingDemo ? backupPerformance(snapshot, paused) : null;
+  const performance = snapshot && !snapshot.cape && page === "overview" && !showingDemo ? backupPerformance(snapshot, paused) : null;
   const plan = s && finding ? responsePlan(s, finding) : null;
   const alertCount = s?.alerts.length ?? 0;
   const checksOnly = !!s && alertCount > 0 && s.alerts.every(item => responsePlan(s, item).color === "blue" && item.severity !== "critical");
@@ -211,7 +213,7 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onWall
         </button>}
         {!framed && <div className="brandtitle">Backup NOC</div>}
         <nav>
-          {links.filter(([p]) => !s?.cape || (p !== "points" && p !== "status")).map(([p, t, ic]) => (
+          {links.map(([p, t, ic]) => (
             <button
               key={p}
               className={page === p ? "selected" : ""}
@@ -334,11 +336,12 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onWall
               </p>
             )}
           </div>
-        ) : s.cape && page !== "logs" && page !== "alerts" ? (
-          <CapeRecovery s={s} paused={unavailable || paused} />
         ) : (
           <>
-            {page === "overview" && (
+            {s.cape && page === "overview" && <CapeOverview s={snapshot ?? s} paused={paused} routes={routes} nav={nav} inspect={inspect} />}
+            {s.cape && page === "status" && <CapeRecovery s={snapshot ?? s} paused={paused} />}
+            {s.cape && page === "points" && <CapePoints s={snapshot ?? s} paused={paused} nav={nav} />}
+            {!s.cape && page === "overview" && (
               <div className="stack bm-overview">
                 <Metrics s={snapshot ?? s} nav={nav} progress={overviewProgress(live, paused)} />
                 {performance && <div className="panel spread wrap" style={{ padding: "9px 14px", gap: 8 }}>
@@ -391,11 +394,11 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onWall
                 </details>
               </div>
             )}
-            {page === "status" && <Status s={s} nav={nav} group={group} />}
+            {!s.cape && page === "status" && <Status s={s} nav={nav} group={group} />}
             {page === "logs" && (
               <BackupLogs key={counter} s={s} initial={filters} web={web} load={onLogs} download={onExport} />
             )}
-            {page === "points" && <Points s={s} nav={nav} verify={(id) => open({ type: "verify", id })} />}
+            {!s.cape && page === "points" && <Points s={s} nav={nav} verify={(id) => open({ type: "verify", id })} />}
             {page === "alerts" && <Alerts s={s} inspect={nav.alert} limits={() => open({ type: "limits" })} />}
             {sheet && (
               <Sheet
@@ -417,7 +420,9 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onWall
                   }[sheet.type]
                 }
               >
-                {sheet.type === "route" ? (
+                {sheet.type === "route" && s.cape ? (
+                  <CapeDetails id={sheet.id} routes={routes} s={snapshot ?? s} paused={paused} nav={nav} />
+                ) : sheet.type === "route" ? (
                   <>
                     {onCheck && !showingDemo && (sheet.id === "media" || sheet.id === "vault") && (
                       <BackupDiagnostic s={s} nav={nav} check={onCheck} confirm={onConfirm} apply={apply} disabled={paused || busy} now={clock / 1000} />
