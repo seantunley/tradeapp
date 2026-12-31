@@ -1,0 +1,2 @@
+docs/architecture/testing-and-quality.md	| 2026-12-31 | {version} | ws and js-yaml moved to fixed versions in the app's lockfile (#1650). Only the new section was checked. |
+docs/architecture/deployment-and-release.md	| 2026-12-31 | {version} | Note the ws and js-yaml lockfile update, and that a new advisory can hold up a release (#1650). Only the new section was checked. |
