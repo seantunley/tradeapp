@@ -1526,3 +1526,7 @@ The Give cover "Trust Report on file" badge ([TrustReportBadge.tsx](../../mobile
 ## Partial AutoTrader results (#1669)
 
 The detailed results view shows a coverage notice above the price summary when `partial_pages` is true. The listing count supplied by the site remains separate from the number displayed. The summary uses only visible matching adverts. Keep the existing site link for dealers who want to inspect the remaining results. A first-page refusal still leads to the unavailable view.
+
+## AutoTrader history during an outage (#1669)
+
+When an AutoTrader search fails, a tile may show how many previous adverts were seen within 72 hours. Opening it shows a separate list with each observation time in SAST and an availability warning. Prices never enter the live median or live counts. The link opens the validated original advert. Zero saved adverts leaves the normal unavailable state.
