@@ -1508,3 +1508,7 @@ The automatic reorder worker does not trust a cached ownership classification al
 ## Partial market search response (#1669)
 
 An AutoTrader search with usable adverts from a subset of pages returns `status=ok` and the optional boolean `partial_pages=true`. The same marker survives a shared queue read and combining a vehicle's year with wider results. The site total may exceed the number read. When no matching rows survive a partial read, return unavailable instead of reporting zero matches. Existing clients may omit the coverage notice.
+
+## AutoTrader history during an outage (#1669)
+
+A failed AutoTrader read can include a separate history collection for an authorised submission. The response stays unavailable. Cards receive only history_count. Details receive history with year, variant, mileage, asking price, safe advert URL, trim match and last_seen in epoch seconds. No historical records enter listings, figures or pricing summaries. Pending, disabled and successful searches skip this path.
