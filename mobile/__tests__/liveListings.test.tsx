@@ -145,6 +145,44 @@ describe("queued market searches", () => {
 });
 
 describe("live listings results", () => {
+  test("daily limits keep the Cars.co.za link without a retry before midnight", async () => {
+    mockApiFetch.mockResolvedValue({ status: "unavailable", reason: "daily_limit",
+      message: "Try after midnight SAST.", search_url: OK.search_url });
+    await render(<LiveListingsResults site="carscoza" {...props} />);
+    expect(await screen.findByText("Try after midnight SAST.")).toBeTruthy();
+    expect(screen.getByTestId("live-listings-open-site")).toBeTruthy();
+    expect(screen.queryByTestId("live-listings-retry")).toBeNull();
+  });
+
+  test("all sites recognise split Sport badges", () => {
+    const { siteNames } = require("@/src/features/vehicle/liveListingsNames");
+    for (const site of ["carscoza", "webuycars", "autotrader"]) {
+      for (const model of ["Range Rover", "Discovery"]) {
+        expect(siteNames(site, "Land Rover", model, "SPORT 3.0 SE").model).toBe(model + " Sport");
+      }
+    }
+  });
+
+  test("a split Sport badge opens the Cars.co.za Sport search", async () => {
+    mockApiFetch.mockResolvedValue({ ...OK, listings: [] });
+    await render(<LiveListingsResults site="carscoza" {...props} make="LAND ROVER" model="RANGE ROVER"
+      derivative="SPORT 5.0 V8 S/C HSE DYNAMIC" year={2015} carYear={2015} />);
+    expect(await screen.findByText(/2015 Land Rover Range Rover Sport/)).toBeTruthy();
+    const query = new URL("http://t" + mockApiFetch.mock.calls[0][0]).searchParams;
+    expect(query.get("model")).toBe("Range Rover Sport");
+    expect(query.get("dealer_search")).toBe("1");
+    expect(query.get("car_year")).toBe("2015");
+  });
+
+  test("a capped Cars.co.za sample keeps the usual cards without claiming a site total", async () => {
+    mockApiFetch.mockResolvedValue({ ...OK, total_on_site: null });
+    await render(<LiveListingsResults site="carscoza" {...props} />);
+    expect(await screen.findByText(/3 returned from Cars.co.za/)).toBeTruthy();
+    expect(screen.getByText(/Results may be limited/)).toBeTruthy();
+    expect(screen.getByTestId("live-listings-view-on-site")).toBeTruthy();
+    expect(screen.getByTestId("live-listings-summary")).toBeTruthy();
+  });
+
   test("closing the dialog cancels its outstanding search", async () => {
     mockApiFetch.mockImplementation(() => new Promise(() => {}));
     const dialog = await render(<LiveListingsResults site="autotrader" {...props} />);
@@ -175,7 +213,7 @@ describe("live listings results", () => {
     const url = new URL("http://t" + mockApiFetch.mock.calls[0][0]);
     expect(url.pathname).toBe("/api/live-listings");
     expect(Object.fromEntries(url.searchParams)).toEqual({
-      source: "carscoza", make: "Toyota", model: "Corolla", year: "2019", year_to: "2019", fuel: "", transmission: "",
+      source: "carscoza", dealer_search: "1", make: "Toyota", model: "Corolla", year: "2019", year_to: "2019", fuel: "", transmission: "",
       derivative: "1.8 Prestige CVT", model_name: "COROLLA (E210)",            // the car's own model, for its generation
     });
     expect(screen.getAllByTestId("live-listings-row")).toHaveLength(1);      // the exact match only
@@ -608,9 +646,28 @@ describe("market tab figures (useMarket, #377)", () => {
     const hook = await renderHook(() => useMarket(SUB, true));
     await waitFor(() => expect(hook.result.current[0]).toMatchObject({ ...figures, loading: false }));
     expect(mockApiFetch.mock.calls[0][0]).toContain("card_year=2021");
+    expect(mockApiFetch.mock.calls.every(([path]) => !path.includes("dealer_search"))).toBe(true);
     const second = await renderHook(() => useMarket(SUB, true));
     await waitFor(() => expect(second.result.current[0].count).toBe(2));
     expect(mockApiFetch).toHaveBeenCalledTimes(6);
+  });
+
+  test("closing the sheet refreshes only the matching Cars.co.za tile without starting another search", async () => {
+    mockApiFetch.mockResolvedValue({ status: "unavailable" });
+    const hook = await renderHook(() => useMarket(SUB, true));
+    await waitFor(() => expect(hook.result.current.every((s: any) => !s.loading)).toBe(true));
+    expect(mockApiFetch).toHaveBeenCalledTimes(3);
+    mockApiFetch.mockResolvedValueOnce(OK);
+    const sheet = await render(<LiveListingsResults site="carscoza" {...props} submissionId={SUB.id} />);
+    expect(await sheet.findByTestId("live-listings-summary")).toBeTruthy();
+    mockApiFetch.mockResolvedValue({ status: "ok", figures: { year: 2021, price: 199000, count: 1 } });
+    await sheet.unmount();
+    await waitFor(() => expect(hook.result.current.find((s: any) => s.site === "carscoza")?.price).toBe(199000));
+    expect(mockApiFetch).toHaveBeenCalledTimes(5);
+    const last = mockApiFetch.mock.calls[4][0];
+    expect(last).toContain("source=carscoza");
+    expect(last).toContain("card=1");
+    expect(last).not.toContain("dealer_search");
   });
 
   test("overlapping tiles share status reads and a pending tile is never reported as zero", async () => {

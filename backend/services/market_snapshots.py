@@ -206,20 +206,20 @@ async def expire():
                                                "observed_at": {"$lt": cutoff}})
 
 
-async def read_or_enqueue(source, make, model, criteria, user_id, dealership_id, *, poll=False):
+async def read_or_enqueue(source, make, model, criteria, user_id, dealership_id, *, poll=False, dealer_search=False):
     """Serve current data immediately. Older, nonempty observations may bridge one asynchronous refresh.
 
     A poll never starts a read. The first answer may have come from here, long after its Redis result expired, so a poll
     that finds none there is given the same saved result again (#1603)."""
     if poll:
         state, result = await queue.dispatch(source, make, model, criteria, user_id, dealership_id, poll=True)
-        if result is None:
+        if result is None and not (dealer_search and state == "pending"):
             try:
                 local = await lookup(source, make, model, criteria)
             except ReadUnavailable:
                 local = None
             if local:
-                return "ok", local
+                return "ok", {**local, "_daily_limit": True} if state == "daily_limit" else local
         return state, result
     try:
         local = await lookup(source, make, model, criteria)
@@ -232,14 +232,18 @@ async def read_or_enqueue(source, make, model, criteria, user_id, dealership_id,
                   or not OPEN_HOUR <= datetime.now(SAST).hour < CLOSE_HOUR):
         return "ok", local
     try:
-        async with asyncio.timeout(0.15 if local else 2.5):
-            state, result = await queue.dispatch(source, make, model, criteria, user_id, dealership_id, defer=True)
+        async with asyncio.timeout(0.15 if local and not dealer_search else 2.5):
+            intent = {"dealer_search": True} if dealer_search else {}
+            state, result = await queue.dispatch(source, make, model, criteria, user_id, dealership_id,
+                                                 defer=True, **intent)
     except Exception as exc:
         if not local:
             raise
         logger.warning("Market refresh unavailable (%s)", type(exc).__name__)
         state, result = "unavailable", None
+    if dealer_search and state == "pending":
+        return state, result
     if local and (not result or result["fetched_at"] <= local["fetched_at"]):
         stats["refresh_" + state] += 1
-        return "ok", local
+        return "ok", {**local, "_daily_limit": True} if state == "daily_limit" else local
     return state, result

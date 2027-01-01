@@ -1,7 +1,7 @@
 """Live listings: read the public search results of AutoTrader, WeBuyCars and Cars.co.za for one vehicle and
 summarise them (price, mileage, colour spread), so a dealer can compare without leaving the app.
 
-Each site is read the way its own web page loads its results: AutoTrader and Cars.co.za embed the result list as JSON
+By default each site is read the way its own web page loads its results: AutoTrader and Cars.co.za embed the result list as JSON
 in the search page; WeBuyCars' page calls a JSON search service. If a site changes its layout or refuses us, that
 site reports "unavailable" with a link to open the search on the site itself; the others are unaffected.
 
@@ -249,7 +249,15 @@ def names_vehicle(url: str, make: str, model: str, variant: str = "") -> bool:
         return bool(wanted and re.fullmatch(re.escape(wanted) + r"(?:-gen(?:eration)?-?[0-9]{1,2})?", _slug(segs[2])))
     # A Cars.co.za link runs the model and the variant together, so parse_carscoza has checked the model by its field.
     dashed = lambda s: "-" + re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-") + "-"  # noqa: E731
-    return dashed(f"{make} {model}") in dashed(unquote(parts.path))
+    path = dashed(unquote(parts.path))
+    if dashed(f"{make} {model}") in path:
+        return True
+    # Some Cars.co.za slugs join the badge differently (Atto2 / Atto 2).
+    # Require the full badge at the start, ending on a word boundary. Row fields are checked separately.
+    if parts.hostname == "www.cars.co.za" and len(segs) == 4 and segs[0] == "for-sale":
+        badge = re.sub(r"[^a-z0-9]", "", (make + model).lower())
+        return bool(badge and re.match(r"^\d{4}-" + "-*".join(badge) + r"(?:-|$)", _slug(segs[2])))
+    return False
 
 
 def autotrader_url(make: str, model: str, c: Criteria, page: int = 1) -> str:
@@ -480,7 +488,28 @@ def parse_carscoza(html: str, make: str, model: str) -> tuple[list[dict], Option
 CARSCOZA_PAGE = 20  # adverts on one of its pages
 
 
-async def _carscoza(make: str, model: str, c: Criteria) -> tuple[list[dict], int, bool]:
+CARS_SAMPLE_SIZE = 10
+_DAILY_LIMIT = {"reason": "daily_limit",
+                "message": "Today’s search limit has been reached. Open Cars.co.za directly or try after midnight SAST."}
+
+
+def aws_market_dev():
+    return os.getenv("APP_STAGE") == "development" and os.getenv("TRADEAPP_SCALE_NAMESPACE") == "aws-cpt-dev"
+
+
+def cars_provider():
+    return os.getenv("CARSCOZA_PROVIDER", "apify" if aws_market_dev() else "site").strip().lower()
+
+
+async def _carscoza(make: str, model: str, c: Criteria) -> tuple[list[dict], Optional[int], bool]:
+    provider = cars_provider()
+    if provider == "apify":
+        from services import cars_apify
+        # A capped sample has no site total and cannot prove an older advert disappeared.
+        return await cars_apify.listings(make, model, c), None, False
+    if provider != "site":
+        raise SiteUnavailable("Unknown Cars.co.za provider")
+
     async def read(page: int):
         html = (await net.fetch("carscoza", "GET", carscoza_url(make, model, c, page))).decode("utf-8", "replace")
         return parse_carscoza(html, make, model)
@@ -946,7 +975,7 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
                  dealership_id: Optional[str] = None, submission_id: Optional[str] = None, car_model: str = "",
                  drive_code: Optional[str] = None, *, card: bool = False, card_year: Optional[int] = None,
                  drive_lookup: Optional[asyncio.Task] = None, defer: bool = False, poll: bool = False,
-                 lazy_drive: Optional[Callable] = None) -> dict:
+                 lazy_drive: Optional[Callable] = None, dealer_search: bool = False) -> dict:
     """Listings for the vehicle on one site (make, model and the criteria), summarised for all of them
     (`summary`), the exact ones (`derivative_summary`) and the exact plus the unconfirmed same trim (`wider_summary`;
     see with_trim). `car_model`: the car's own model name as recorded, read for its generation, drive and body.
@@ -957,28 +986,41 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
     if not enabled():
         return {**down, "status": "disabled", "message": "Live listings are switched off on this server "
                 f"(LIVE_LISTINGS_ENABLED). Open the search on {SITE_NAMES[source]} instead."}
+    intent = {}
+    if source == "carscoza" and cars_provider() == "apify":
+        # A tile or older client can only join or reuse a result, including every wider range.
+        if not net.queued():
+            return {**down, "message": "Live listings require the market worker."}
+        if card or not dealer_search:
+            poll = True
+        else:
+            intent["dealer_search"] = True
     key = (source, make.lower(), model.lower(), c)
     if net.queued():
         # Never use a local hit or a local supplier fallback when shared coordination is selected.
         try:
             from services import market_queue
+            snapshots = defer and os.getenv("MARKET_LOCAL_READS") == "1"
             with timed("market_dispatch"):
-                if defer and os.getenv("MARKET_LOCAL_READS") == "1":
+                if snapshots:
                     from services import market_snapshots
                     state, fetched = await market_snapshots.read_or_enqueue(source, make, model, c, user_id, dealership_id,
-                                                                            poll=poll)
+                                                                            poll=poll, **intent)
                 else:
                     state, fetched = await market_queue.dispatch(source, make, model, c, user_id, dealership_id,
-                                                                poll=poll, defer=defer)
+                                                                poll=poll, defer=defer, **intent)
             if state == "pending":
                 with timed("market_wait"):
+                    check = market_snapshots.read_or_enqueue if snapshots and intent else market_queue.dispatch
                     state, fetched = await _shared_answer(partial(
-                        market_queue.dispatch, source, make, model, c, user_id, dealership_id, poll=True))
+                        check, source, make, model, c, user_id, dealership_id, poll=True, **intent))
         except Exception as exc:
             logger.warning("Shared listings unavailable (%s)", type(exc).__name__)
             state, fetched = "unavailable", None
         if state == "pending":
             return {**down, "status": "pending", "retry_after_ms": 1250}
+        if state == "daily_limit":
+            return {**down, **_DAILY_LIMIT}
         if state != "ok" or fetched is None:
             return {**down, "reason": state, "message": "Live listings are unavailable right now. Try again shortly."}
     elif poll:
@@ -1052,6 +1094,8 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
     listings = [with_trim(x, make, model, car, c, prepared=features[i] if features else None, trim_cache=trim_cache)
                 for i, x in enumerate(fetched["listings"])]
     freshness = {"local_observation": True, "older_observation": fetched["_older"]} if fetched.get("_local") else {}
+    if fetched.get("_daily_limit"):
+        freshness.update(_DAILY_LIMIT)
     if card:
         # Narrow only this caller's response, keeping common observations intact.
         if card_year:
@@ -1098,8 +1142,11 @@ def _own_first(have: dict, got: dict) -> dict:
     urls = {x["url"] for x in have["listings"]}
     rows = [*have["listings"], *(x for x in got["listings"] if x["url"] not in urls)]
     first, last = have["criteria"], got["criteria"]
+    # Older first reads omit the total. Only an explicit null marks a limited sample.
+    total = got.get("total_on_site")
+    limited = have.get("total_on_site", total) is None or total is None
     out = {**got, "listings": rows, "fetched_at": min(have["fetched_at"], got["fetched_at"]),
-           "total_on_site": max(got["total_on_site"] or 0, len(rows)),
+           "total_on_site": None if limited else max(total, len(rows)),
            "criteria": {**last, "year_from": min(first["year_from"], last["year_from"]),
                         "year_to": max(first["year_to"], last["year_to"])}}
     if have.get("older_observation"):
@@ -1144,7 +1191,13 @@ async def search_own_year_first(source: str, make: str, model: str, c: Criteria,
     if out.get("status") != "ok":
         return out
     card, total, near = kw.get("card"), out.get("total_on_site"), nearby_years(c, car_year)
-    few = total is not None and total < NEARBY_BELOW
+    if out.get("reason") == "daily_limit":
+        return out
+    if (source == "carscoza" and total is None and (out.get("read") or 0) >= CARS_SAMPLE_SIZE
+            and _any_exact(out)):
+        return out
+    # With a capped sample the number read can justify widening, never a site-wide count.
+    few = "total_on_site" in out and (total or 0) < NEARBY_BELOW
     steps = [near] if few else []
     if own_year(c, car_year) and not (few and near.year_from <= c.year_from and c.year_to <= near.year_to):
         steps.append(c)  # unless the years beside it hold every production year
@@ -1155,12 +1208,18 @@ async def search_own_year_first(source: str, make: str, model: str, c: Criteria,
         # A poll of the first read starts (or joins) the next: it was never requested before (market_queue.dispatch).
         got = await search(source, make, model, years, **{**kw, "poll": False})
         if got.get("status") != "ok":
+            if got.get("reason") == "daily_limit" and not card and out["listings"]:
+                return {**out, **_DAILY_LIMIT}
+            if card and source == "carscoza" and cars_provider() == "apify" and got.get("status") != "pending":
+                return out
             if card or not out["listings"]:
                 return got
             return {**out, "status": "pending", "retry_after_ms": got["retry_after_ms"]} if got["status"] == "pending" else out
         out = got if card else _own_first(out, got)
         if not card and few and not (production and _any_exact(out)):
             out["nearby"] = True
+        if out.get("reason") == "daily_limit":
+            break
     return out
 
 

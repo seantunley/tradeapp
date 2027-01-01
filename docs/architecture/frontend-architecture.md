@@ -1110,6 +1110,14 @@ The widget script is shared across mounts. A failed load releases the shared pro
 
 Tests: `redesignOwnershipNote`, `redesignMyCarResize`, `redesignVinOrderInput`, `submitDealershipScope`, `ownershipOperations`, `tuLookupModel` and `adminTuLookup`.
 
+## Year-filtered Cars.co.za results (#1677)
+
+Closing the results sheet after a successful or pending read refreshes the matching Cars.co.za tile. The [mounted reader](../../mobile/src/redesign/vehicle/useMarket.ts) checks the session and submission, discards late answers and sends a card request without the paid search flag. Other vehicles and sites are untouched. A daily limit explains when searches resume and keeps the site link without offering an immediate retry.
+
+The Market tile and [results sheet](../../mobile/src/components/vehicle/LiveListingsResults.tsx) share the existing three-source navigation on desktop and phone. [Site naming](../../mobile/src/features/vehicle/liveListingsNames.ts) joins split Range Rover Sport and Discovery Sport badges across all three sites. Only opening the Cars.co.za sheet sends the dealer search flag. The automatic tile request omits it, so it can reuse cached data without buying any searches. The worker integration uses the same cards, thumbnails, original advert links, fuel and gearbox checks, retry path, own-year comparison and nearby-year separation. No external frame or supplier credential is required on the device.
+
+A null `total_on_site` indicates a limited sample. Report the number returned and explain the limitation without claiming an inventory total. Valid site totals retain their usual wording. Main photos and advert links retain the existing provider-specific HTTPS checks. Conditions, roadworthy declarations and notes are unavailable on card-only reads. Tests cover the sample wording and the split badge in [liveListings.test.tsx](../../mobile/__tests__/liveListings.test.tsx).
+
 ## Live listings send the car's year (#1483)
 
 [LiveListingsResults](../../mobile/src/components/vehicle/LiveListingsResults.tsx) adds `car_year` to the listings request, so the server searches the car's own year first. A year with 25 adverts or more is the only one offered. With fewer, the server adds 2 years before to 1 year after (#1603): the own year is shown first and at once, and the others follow under "from other years" when they arrive. They never count in the figures at the top or in the car's place among the adverts. When only the other years have an exact advert, the top says there is no figure for this car's year, never another year's price. If they can't be read, the own year stays on screen. The heading gives the years that were read (`criteria`), not the production years. With no exact advert in any of those years, the production years are shown, labelled as before.

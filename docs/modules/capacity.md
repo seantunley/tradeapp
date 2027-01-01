@@ -317,6 +317,12 @@ Over the 168 reads and writes timed both ways, the total went from 15.9 to 11.3 
 
 The differences in time are within the spread between runs. Part of the extra buffers comes from the 30 cars that a spent swipe used to hide: the Waiting total went from 471 to 501 on the same data. Taking a dealership's cars out needs no write to the cars.
 
+## Dealer-initiated Cars.co.za searches (#1677)
+
+When the worker refuses a start for lack of daily budget, Redis selects one worker to log it and expires that marker with the SAST day. The queue carries a dedicated limit outcome back to the authenticated caller. Pending paid jobs cannot be hidden by stale snapshots on either initial reads or polls. Automatic readers retain the existing saved-answer behaviour.
+
+The [queue](../../backend/services/market_queue.py) admits billable work only for an opened results sheet. Cards can join an existing lease or read a saved result through the polling path. The worker checks the intent marker before fetching, so a queued automatic job from a prior release fails closed. Drain previous workers before changing source. The scheduler excludes this site's saved criteria before applying the page limit. The [snapshot reader](../../backend/services/market_snapshots.py) passes the same intent to a refresh on an eligible miss. All workers share ten reservations per SAST day in AWS development. Polls and free dataset reads cannot reserve another paid start.
+
 ## Rollback
 
 Pause marketplace reads and new delivery intake where necessary, drain workers and respect outstanding leases. Preserve committed outbox rows. Remove replicas before reverting API roles. Restore embedded delivery on one owner and confirm backlog falls. Keep shared counters until limits and cooldowns have elapsed. If shared state was lost, keep outbound reads paused for the longest remaining restriction, including provider cooldowns. Only then disable the queue, clear the shared settings together and return to one process. Redeploy the preceding client and API together if paged browsing needs to be reverted. Verify readiness, authorisation, list refresh, audit writes and notification progress.

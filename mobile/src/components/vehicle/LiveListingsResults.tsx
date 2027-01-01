@@ -9,7 +9,7 @@ import * as WebBrowser from "expo-web-browser";
 import { Ionicons } from "@expo/vector-icons";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { authGeneration } from "@/src/context/authGeneration";
-import { readLiveListings } from "@/src/features/vehicle/readLiveListings";
+import { carsSearchClosed, readLiveListings } from "@/src/features/vehicle/readLiveListings";
 import { formatZAR } from "@/src/utils/format";
 import { spacing, radius } from "@/src/theme";
 import { SITE_META, SITE_SEARCH, safeListingPhoto, safeListingUrl, siteNames, type ListingsSite } from "@/src/features/vehicle/liveListingsNames";
@@ -46,7 +46,8 @@ export type Summary = {
 };
 type Result = {
   status: "ok" | "unavailable" | "disabled"; site: string; search_url: string; message?: string;
-  total_on_site?: number; summary?: Summary; derivative_summary?: Summary; listings?: Listing[];
+  reason?: string;
+  total_on_site?: number | null; summary?: Summary; derivative_summary?: Summary; listings?: Listing[];
   criteria?: { fuel?: string | null; transmission?: string | null; year_from: number; year_to: number; rating?: number };
   /** This car's own trim and generation, read the same way as each advert's. */
   car?: { trim: string; trim_key: string; generation: string | null };
@@ -236,21 +237,29 @@ export function LiveListingsResults({
       fuel: fuel || "", transmission: transmission || "", derivative: derivative || "", model_name: model || "",
     });
     if (submissionId) qs.set("submission_id", submissionId);
+    if (site === "carscoza") qs.set("dealer_search", "1");
     // The car's own year is searched first (#1483), and with few adverts the years beside it too (#1603).
     if (Number.isInteger(Number(carYear)) && Number(carYear) > 0) qs.set("car_year", String(Number(carYear)));
     let link: string | undefined;
+    let refreshCard = false;
     readLiveListings<Result>(`/api/live-listings?${qs}`, controller, generation, (part: Result) => {
+      refreshCard = true;
       link = safeListingUrl(part.search_url, site) || SITE_SEARCH[site];
       // The car's own year may be here already, with the years beside it still to come.
       if (isCurrent()) setLoaded((was) => Array.isArray(part.listings) ? { key, result: { ...part, status: "ok" }, more: true, link }
         : was?.key === key && was.more ? was : { key, pending: true, link });
     }).then(result => {
+      if (result?.status === "ok") refreshCard = true;
       // Adverts already on screen stay, whatever the last answer is: only the other years are missing.
       if (isCurrent()) setLoaded((was) => result?.status !== "ok" && was?.key === key && was.more ? { ...was, more: false } : { key, result, link });
     }).catch((e: Error) => {
       if (isCurrent()) setLoaded((was) => was?.key === key && was.more ? { ...was, more: false } : { key, link, error: e?.message || "Could not load listings" });
     });
-    return () => { live = false; controller.abort(); };
+    return () => {
+      live = false;
+      controller.abort();
+      if (site === "carscoza" && submissionId && refreshCard) carsSearchClosed(submissionId, generation);
+    };
     // names/derivative are folded into `key`
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, attempt, generation]);
@@ -321,7 +330,7 @@ export function LiveListingsResults({
       <View style={styles.block} testID="live-listings-unavailable">
         {header(meta.label)}
         <Text style={styles.note}>{current.error || r?.message || "We couldn’t load these listings."}</Text>
-        {r?.status === "disabled" ? null : <Text testID="live-listings-retry" accessibilityRole="button" style={[styles.note, { color: colors.primary, fontWeight: "600" }]}
+        {r?.status === "disabled" || r?.reason === "daily_limit" ? null : <Text testID="live-listings-retry" accessibilityRole="button" style={[styles.note, { color: colors.primary, fontWeight: "600" }]}
           onPress={() => { setLoaded(null); setAttempt((n) => n + 1); }}>
           Try again
         </Text>}
@@ -335,14 +344,17 @@ export function LiveListingsResults({
   const unstated = rows.filter((l) => l.unconfirmed?.length).length; // the figure never reads as all confirmed
   const topColour = s.colours[0];
   const widened = f.match !== "exact";
+  const sample = r.total_on_site === null;
+  const found = sample ? `${all.length} returned from ${meta.label}` : `${r.total_on_site ?? 0} listed on ${meta.label}`;
   // Listed under the exact matches, outside the figures, until the person picks a Match filter themselves (#869).
 
   return (
     <View style={styles.block} testID="live-listings-results">
+      {r.reason === "daily_limit" && <Text style={styles.note}>{r.message}</Text>}
       {r.older_observation && <Text style={styles.note} testID="market-observation-age">
         Saved prices from {asAt(r.fetched_at)} SAST. Availability and asking prices may have changed.
       </Text>}
-      {header([`${r.total_on_site ?? 0} listed on ${meta.label}`, r.criteria?.fuel, r.criteria?.transmission,
+      {header([found, r.criteria?.fuel, r.criteria?.transmission,
         site === "autotrader" ? (r.criteria?.rating === 0 ? "all dealers" : `dealers rated ${r.criteria?.rating ?? 3}+`) : null, "asking prices"].filter(Boolean).join(" · "))}
       <ViewOnSite url={siteUrl} site={site} styles={styles} colors={colors} />{/* the site itself, in-app (#341) */}
       {DIMS.map((d) => {
@@ -448,7 +460,8 @@ export function LiveListingsResults({
       ) : null}
       {current.more ? <Text style={styles.note} accessibilityLiveRegion="polite" testID="live-listings-more">Looking for adverts from the years around {carYear}…</Text> : null}
       <Text style={styles.note}>
-        Read {all.length} of {r.total_on_site ?? 0} listings on {meta.label}
+        {sample ? `Results may be limited. Read ${all.length} listings on ${meta.label}`
+          : `Read ${all.length} of ${r.total_on_site ?? 0} listings on ${meta.label}`}
         {asAt(r.fetched_at) ? ` as at ${asAt(r.fetched_at)} SAST` : ""}. These are asking prices on
         public adverts, not sold prices or a valuation. The figures cover only the adverts shown
         {similar.length || nearby.length ? " above them, never the listings below." : "."}

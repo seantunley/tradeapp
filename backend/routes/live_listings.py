@@ -18,6 +18,7 @@ from core.dealerships import _can_access_submission
 from core.deals import deal_open
 from core.tenancy import owns
 from services import advert_details, live_listings, market_listings
+from services.site_names import market_model
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -44,6 +45,7 @@ async def get_live_listings(
     card_year: Optional[int] = None,
     car_year: Optional[int] = None,
     poll: bool = False,
+    dealer_search: bool = False,
 ):
     """`year` (to `year_to`): the derivative's production years. `fuel` and `transmission` as the vehicle records
     them; they are normalised (Petrol, Diesel, Hybrid, Electric; Automatic, Manual) and anything else is ignored.
@@ -61,6 +63,9 @@ async def get_live_listings(
     c = live_listings.Criteria(year, year_to, live_listings.normalise_fuel(fuel),
                                live_listings.normalise_transmission(transmission),
                                live_listings.rating_of(current) if source == "autotrader" else live_listings.DEFAULT_RATING)
+    # Some records put Sport at the beginning of the trim. Save and read the same search.
+    model = market_model(make, model, derivative)
+    paid = source == "carscoza" and live_listings.cars_provider() == "apify"
     sub = None
     remember = False
     if submission_id:
@@ -74,7 +79,7 @@ async def get_live_listings(
                 raise HTTPException(403, "Not authorized")
         # Saved for re-checking only by the car's own dealership (or an admin): its make and model are chosen by the
         # app, so nobody else (a cover agent from another dealership) can change what is re-checked for the car.
-        remember = (not poll and market_listings.storing() and deal_open(sub)
+        remember = (not paid and not poll and market_listings.storing() and deal_open(sub)
                     and await owns(current, sub, write=True))
 
     async def save():
@@ -104,7 +109,7 @@ async def get_live_listings(
                 source, make.strip(), model.strip(), c, car_year or card_year, derivative=derivative, user_id=current["id"],
                 dealership_id=current.get("dealership_id"), submission_id=submission_id,
                 car_model=model_name, drive_lookup=drive, card=card, card_year=card_year,
-                defer=True, poll=poll, lazy_drive=lazy_drive)
+                defer=True, poll=poll, lazy_drive=lazy_drive, dealer_search=paid and dealer_search and not card)
     finally:
         if drive is not None:
             # Drain even a completed exception when the search returned early.

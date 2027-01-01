@@ -128,7 +128,9 @@ if redis.call('GET',KEYS[1]) ~= 'R'..ARGV[1] then return 0 end
 redis.call('ZREM',KEYS[2],ARGV[1])
 redis.call('ZREM',KEYS[3],ARGV[2])
 redis.call('ZREM',KEYS[4],ARGV[3])
-redis.call('SET',KEYS[1],ARGV[4],'PX',ARGV[5])
+local ttl = tonumber(ARGV[5])
+if ARGV[4] == 'L' then ttl = math.min(ttl, 86400000 - ((now + 7200000) % 86400000)) end
+redis.call('SET',KEYS[1],ARGV[4],'PX',ttl)
 return 1
 """
 _HOP = _CLOCK + """
@@ -152,19 +154,23 @@ async def _eval(script, names, *args):
     return await redis_client().eval(script, len(names), *(_key(name) for name in names), *args)
 
 
-async def dispatch(source, make, model, criteria, user_id, dealership_id, *, poll=False, defer=False):
+async def dispatch(source, make, model, criteria, user_id, dealership_id, *, poll=False, defer=False, dealer_search=False):
     """API readers return immediately. Internal comparables and daily rechecks wait on the same job."""
     if not _valid(source, make, model, criteria):
         return "unavailable", None
     digest = _digest(source, make, model, criteria)
     state_key = "state:" + digest
-    if poll:
+    paid = source == "carscoza" and ll.cars_provider() == "apify"
+    if poll or (paid and not dealer_search):
         if not enabled():
             return "unavailable", None
         return _answer(await redis_client().get(_key(state_key)), source)
     owner = _hash(["user", user_id or "anonymous"])
     nonce = secrets.token_hex(16)
-    job = json.dumps([source, make, model, criteria.wire(), owner, nonce], separators=(",", ":"))
+    fields = [source, make, model, criteria.wire(), owner, nonce]
+    if paid:
+        fields.append("dealer-search")
+    job = json.dumps(fields, separators=(",", ":"))
     names = [state_key, "pause:" + source, "pending", "owned:" + owner, "user:" + owner,
              "dealer:" + _hash(["dealer", dealership_id]), "ready:" + source, "wake:" + source]
     state = await _eval(_ADMIT, names, ll.MAX_SEARCHES_IN_FLIGHT + ll.MAX_SEARCHES_WAITING,
@@ -232,6 +238,8 @@ async def adverts(paths, user_id, dealership_id, *, poll=False):
 
 
 def _answer(state, source):
+    if state == "L" and source == "carscoza":
+        return "daily_limit", None
     if state and state[0] in ("Q", "R"):
         return "pending", None
     if state and state.startswith("D") and len(state) <= MAX_RESULT + 1:
@@ -335,7 +343,7 @@ async def process_one(site):
             break
     if not raw:
         return False
-    source, make, model, fields, owner, nonce = json.loads(raw)
+    source, make, model, fields, owner, nonce, *intent = json.loads(raw)
     advert = fields is None  # an advert's own page: the job carries its path where a search has the model
     criteria = None if advert else ll.Criteria(*fields)
     if advert:
@@ -352,6 +360,9 @@ async def process_one(site):
     try:
         if not ll.enabled():
             raise net.Busy("Live listings are paused.")
+        # Never convert an automatic job left by another release into a paid request.
+        if source == "carscoza" and intent != (["dealer-search"] if ll.cars_provider() == "apify" else []):
+            raise net.Busy("Market source changed. Open the search again.")
         async with asyncio.timeout(ll.DEADLINE_S):
             if advert:
                 found = await advert_details.read(path)
@@ -367,6 +378,8 @@ async def process_one(site):
             if len(body) > MAX_RESULT:
                 raise ValueError("Oversized market result")
             result, ttl = "D" + body, ll.CACHE_TTL_S
+    except net.DailyLimit:
+        result = "L"  # The reservation script elects one worker to log this once per SAST day.
     except Exception as exc:
         # No provider text, URLs, job payload or request metadata in the log or failed result.
         logger.warning("Market worker could not complete a search (%s)", type(exc).__name__)
@@ -436,6 +449,8 @@ async def main():
     if config._HOSTED and (not config.IS_PRODUCTION or not db._runtime_only or os.getenv("AUDIT_GUARD_REQUIRED") != "true"):
         raise RuntimeError("Hosted market worker needs production settings, restricted runtime mode and audit guards")
     net.enable_worker_diagnostics(governance.ConsoleRedaction())
+    from core import ops_telemetry
+    ops_telemetry.install_outbound()
     governance.use_database(db)
     try:
         # Install the normal audit hook before optional listing history can be written.
@@ -470,6 +485,8 @@ async def _run():
         from core import job_loop
         await job_loop.stop(work)
         await market_listings.shutdown()
+        from core.running_costs import tokens
+        await tokens.flush()
         await net.aclose()
 
 

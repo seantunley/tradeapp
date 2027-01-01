@@ -120,6 +120,12 @@ Preserve the hostname, zone identifier and dedicated read-only analytics credent
 
 After an edge change, check the HTTPS redirect, minimum TLS version, allowed HTTP methods and rate limiting for sign-in and password recovery.
 
+## Cars.co.za market worker (#1677)
+
+The development market worker uses an isolated network. On 1 January 2027 a read-only check failed to resolve `api.apify.com` inside the existing worker. The link had eight approved sites and the worker had no dedicated credential. At rollout, keep the running AutoTrader configuration as the baseline. Run [market_apify.py](../../infrastructure/aws-development/market_apify.py) with the original config and a new candidate path. Review the diff, validate with the existing image and mounts using `haproxy -c`, and reject drift. The candidate adds a single TLS hostname on port 443, with no default backend, retries or public listener.
+
+Drain the old worker. Keep the previous link and worker for rollback. Map only `api.apify.com` to the existing internal link address in the replacement worker. Preserve all other host mappings. Use the restricted development secret through the private provisioning path and copy the API's cost owner setting into the worker. Do not expose secret values in command arguments, logs, the API or the client. Verify certificate hostname and trust from the worker before a dealer search. Confirm one paid start and an uncharged repeat, inspect the owner cost meter and verify the other providers. On failure stop the new worker, restore both original configurations and keep the daily counter.
+
 ## Recovery procedure
 
 1. Record the incident, the current time in SAST and the newest independently verified recovery point. Block writes and stop schedules and all delivery, market and billing jobs on the former writer. Preserve newer unsynchronised records. Never start two writers.

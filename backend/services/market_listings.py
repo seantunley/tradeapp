@@ -270,6 +270,8 @@ async def recheck_pass(now: Optional[datetime] = None) -> dict:
         # Slot timestamps avoid losing a whole cycle to millisecond scheduling jitter.
         query = {"checked_at": {"$lte": _ts(started - timedelta(seconds=market_snapshots.REFRESH_INTERVAL))},
                  "opened_at": {"$gt": _ts(started - timedelta(seconds=market_snapshots.RECENT_SECONDS))}}
+    if ll.cars_provider() == "apify":
+        query["source"] = {"$ne": "carscoza"}
     limit = market_snapshots.PASS_LIMIT if local else SEARCHES_PER_PASS
     attempted = set()
     searched = dropped = examined = 0

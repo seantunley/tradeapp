@@ -811,6 +811,8 @@
         "backend/services/kredo_client.py",
         "backend/services/kredo_support.py",
         "backend/services/landrover_osh.py",
+        "backend/services/cars_apify.py",
+        "backend/tests_docstore/test_cars_apify.py",
         "backend/services/live_listings.py",
         "backend/services/live_listings_net.py",
         "backend/services/market_analysis_context.py",

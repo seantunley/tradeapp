@@ -33,6 +33,10 @@ export function siteNames(
   const pick = (make: string) => ({ make, model: siteModel(catalogue[make] ?? [], make, model0, rawDerivative ?? "") });
   const { make, model } = [filedMake(site, ours, derivative), ours].map(pick)
     .find((n) => n.model) ?? { make: ours, model: null };
+  // The catalogue can store Sport at the start of the derivative. Keep the tile and sheet on one search.
+  if (make === "Land Rover" && (model === "Range Rover" || model === "Discovery") && /^sport\b/i.test(derivative)) {
+    return { make, model: `${model} Sport` };
+  }
   // A model the site doesn't list today keeps our name. One listing several cars is named by its derivative.
   return { make, model: model ?? (model0.includes("/") && derivative ? derivative.replace(/^(AMG|MAYBACH) /i, "").split(" ")[0] : titleCase(model0)) };
 }

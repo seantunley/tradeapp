@@ -1,6 +1,7 @@
 """Outbound safety for live listings: who we call, how much, how big, and which links we hand to the app.
 
-- Destinations: only the three sites' own hosts, over HTTPS, and only the kind of host the use calls for (a search
+- Destinations: the sites' own hosts over HTTPS (and two fixed, non-redirecting Apify operations in cars_apify
+  for the optional worker integration), and only the kind of host the use calls for (a search
   page or data service to fetch; the advert page for a link; the image host for a photo). A redirect is followed
   only to an approved host of the same site, at most twice; anything else is treated as unavailable. Proxy settings
   in the environment are ignored (trust_env=False): requests go straight to the approved hosts.
@@ -70,6 +71,10 @@ class SiteUnavailable(Exception):
 
 class Busy(Exception):
     """A budget is used up: try again shortly (the app shows the link to the site meanwhile)."""
+
+
+class DailyLimit(Busy):
+    """No more paid searches before the next SAST day."""
 
 
 def client() -> httpx.AsyncClient:
@@ -275,7 +280,7 @@ async def fetch(site: str, method: str, url: str, *, hourly: Optional[int] = Non
         raise SiteUnavailable("the site answered with too many redirects")
 
 
-async def _body(site: str, r: httpx.Response) -> bytes:
+async def _body(site: str, r: httpx.Response, *, expected: int = 200) -> bytes:
     """The response body, if the site said yes and it is a sensible size. A 403/429/503 rests the site."""
     pause_reason = _PAUSE_REASONS.get(r.status_code)
     if pause_reason:
@@ -287,8 +292,8 @@ async def _body(site: str, r: httpx.Response) -> bytes:
         else:
             _blocked_until[site] = time.monotonic() + delay
         raise SiteUnavailable(f"the site answered {r.status_code}")
-    _report_http(site, r, "http_error" if r.status_code != 200 else None)
-    if r.status_code != 200:
+    _report_http(site, r, "http_error" if r.status_code != expected else None)
+    if r.status_code != expected:
         raise SiteUnavailable(f"the site answered {r.status_code}")
     body = bytearray()
     async for chunk in r.aiter_bytes():

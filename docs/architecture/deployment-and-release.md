@@ -674,6 +674,14 @@ Keep the combined public and cache certificate bundle while any process still re
 
 Since #1441 the Redis client library is `redis` 8.2.1 (Dependabot #1429), and `async-timeout` is no longer installed. The client still talks protocol 2 to the server and keeps the same connection pools, TLS settings and change-event subscription. After deployment, check that a new cover still appears on an open car page without reloading (#1438).
 
+## Cars.co.za worker rollout (#1677)
+
+Stage the compatible clients, API and worker together. Drain all previous workers. Confirm [source rights and data handling](integrations-architecture.md) and follow the [market link procedure](../modules/aws-development.md#carscoza-market-worker-1677). Use [the settings](configuration-register.md) for the Cape Town development deployment. Only the worker receives the restricted token, the shared cost owner setting and the 10-start daily budget. The API and scheduler use the same provider selection. Keep the current Redis namespace. Verify the actor accepts the restricted credential and build 0.1.7.
+
+Check both vehicles in development through a cold tile, the results sheet, an advert tap, and a repeat read. Compare the year, price and match counts to the source. Check for one start per distinct uncached criterion set. Verify that a refusal, depleted budget and disabled Market switch prevent further starts. Observe charges, response times, failures and queue delays before wider rollout. No database migration is required.
+
+To stop paid searches, set the daily run limit to zero on all workers and restart them. Revoke the token for immediate credential withdrawal. Restore the previous reader with `CARSCOZA_PROVIDER=site` only where that reader is approved. Existing cached observations expire normally. No rollout is part of this change.
+
 ## Rolling out stored market comparisons (#1306)
 
 Run the owner preparation and restricted check in development for this head before merge. Verify `market_snapshots` and its observation-time index, keep the switch off during mixed deployments, deploy the compatible clients, then follow the [activation and rollback procedure](../modules/capacity.md). The performance fixtures run only on disposable CI services.
