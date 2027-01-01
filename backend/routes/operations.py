@@ -440,7 +440,7 @@ async def acknowledge(body: AcknowledgeBody, current: dict = Depends(require_adm
 async def live(response: Response):
     response.headers["Cache-Control"] = "no-store"
     if aws_development.active():
-        response.headers["X-TradeApp-Dev-Check"] = "ok" if aws_development.monitor_ok() else "attention"
+        response.headers["X-TradeApp-Dev-Check"] = aws_development.monitor_status()
     return {"status": "alive"}
 
 

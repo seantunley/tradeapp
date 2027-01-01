@@ -69,6 +69,17 @@ def test_stale_and_malformed(site):
     assert dev.evidence(281) == {}
 
 
+def test_relay_warnings_reach_external_monitor(site):
+    now = 1700000000
+    path = site / "health.json"
+    for flags, ok in [({}, True), ({"relay_client": True, "relay_server": True}, True),
+                      ({"relay_client": True, "relay_server": False}, False),
+                      ({"relay_client": False, "relay_server": True}, False),
+                      ({"relay_client": True}, False), ({"relay_server": "yes"}, False)]:
+        path.write_text(json.dumps(dict(_healthy(now), lago=True, **flags)))
+        assert dev.monitor_ok(now) is ok
+
+
 def _healthy(now):
     return dict.fromkeys(dev.HEALTH, True) | dict(version=1, at=now, copy=now-100, restore=now-86400,
         matched=True, last_failed=False, restore_failed=False, web_verified=True, db_backup=True, ops_backup=True,
@@ -145,6 +156,12 @@ def test_live_signal_is_aggregate_and_independent_of_api_liveness(site, monkeypa
     assert signal() == "attention"
     path.write_text(json.dumps(_healthy(now)))
     assert signal() == "ok"
+    renewal = dict(_healthy(now), relay_server=True, relay_client=False)
+    path.write_text(json.dumps(renewal))
+    assert signal() == "renew"
+    for fault in ({"last_failed": True}, {"market": False}, {"ops_backup": False}):
+        path.write_text(json.dumps(renewal | fault))
+        assert signal() == "attention"
     for change in ([{key: False} for key in (*dev.HEALTH, "db_backup", "ops_backup", "matched")] +
                    [dict(last_failed=True), dict(restore_failed=True), dict(at=now-181), dict(copy=now-26*3600),
                     dict(restore=now-dev.DRILL_MAX_AGE), dict(copy=None), dict(restore_failed="false")]):
