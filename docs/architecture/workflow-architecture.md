@@ -1000,3 +1000,7 @@ The report catalogue (`core/report_catalog.py`) holds each report's name and the
 ### A make the supplier no longer covers (#1601)
 
 An order for a make that isn't in the report's list is refused before the supplier is called, and nothing is charged. Factory options left the list for Volkswagen, Audi, Skoda and Seat on 29 December 2026, and VIN Reports no longer offers them Spec Decode or Service History. A report the car already has stays on its page and in its Trust Report. To bring a make back, add it to the three lists: `services/outvin_client.py`, `core/report_catalog.py` and the app's `useVehicleIdentity.ts`.
+
+## Dashboard cover threshold at year boundaries (#1671)
+
+The 30-day dashboard aggregate uses its original indexed UTC text window. Before a row can count toward the ten-vehicle disclosure threshold, the pricing time must be a JSON string with an ISO date prefix and a valid timestamp. A compact number such as 20261222 can sort inside a December-to-January text range after conversion. It must contribute neither a vehicle nor a price. The regression locks the clock at 1 January and checks the suppressed and visible totals on opposite sides of the threshold.
