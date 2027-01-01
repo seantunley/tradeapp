@@ -44,7 +44,13 @@ export type Summary = {
   mileage_km: { min: number; max: number; avg: number } | null;
   colours: { colour: string; count: number }[];
 };
+type HistoricalAdvert = {
+  year: number; variant: string; price: number; mileage_km: number | null;
+  url: string; last_seen: number; match: "exact" | "wider" | null;
+};
+
 type Result = {
+  history?: HistoricalAdvert[];
   status: "ok" | "unavailable" | "disabled"; site: string; search_url: string; message?: string;
   total_on_site?: number; summary?: Summary; derivative_summary?: Summary; listings?: Listing[];
   criteria?: { fuel?: string | null; transmission?: string | null; year_from: number; year_to: number; rating?: number };
@@ -327,6 +333,24 @@ export function LiveListingsResults({
           Try again
         </Text>}
         <SiteLink url={siteUrl} site={site} styles={styles} colors={colors} />
+        {site === "autotrader" && r?.status === "unavailable" && !!r.history?.length && (
+          <View style={styles.block} testID="autotrader-history">
+            <Text style={styles.sectionTitle}>Previously seen on AutoTrader</Text>
+            <Text style={styles.note}>Last 72 hours · Availability is unconfirmed. These prices are excluded from live figures.</Text>
+            {r.history.map((item) => (
+              <TouchableOpacity key={item.url} style={styles.card} onPress={() => openSafe(item.url, site)} accessibilityRole="link">
+                <View style={styles.cardTop}>
+                  <Text style={styles.cardTitle}>{item.year} {item.variant}</Text>
+                  <Text style={styles.cardPrice}>{formatZAR(item.price)}</Text>
+                </View>
+                <Text style={styles.note}>
+                  {item.match === "exact" ? "Same trim" : item.match === "wider" ? "Close match" : "Other trim"} · {km(item.mileage_km)}
+                </Text>
+                <Text style={styles.note}>Last seen {asAt(item.last_seen)} SAST</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
       </View>
     );
   }
