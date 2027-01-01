@@ -750,3 +750,7 @@ The API reads these optional non-secret integer settings at module load. Restart
 
 ### Ownership verification and dealer control settings (#1370, #1381)
 Legacy ownership holds retain their 30-minute ceiling. New holds use the service calendar and a stored deadline per phase (#1449). Local verification retries back off 1, 2, 4 and 8 minutes within that deadline. Existing automatic re-order quota configuration remains unchanged. The dealer control palette is defined in `mobile/src/redesign/tokens.ts` (`CONTROL`); no runtime setting or NOC palette changes are required.
+
+## AutoTrader page limit (#1669)
+
+`AUTOTRADER_FIRST_PAGE_ONLY` is an optional non-secret switch on the market worker, or the API when it performs local searches. Only `1` limits AutoTrader to the first page of each search. Leave it unset for up to three pages. Restart the affected process after changing it. Existing cache entries expire normally. Check coverage and provider warnings before restoring the larger limit. The live listings kill switch and provider pauses still take precedence.
