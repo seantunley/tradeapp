@@ -318,3 +318,7 @@ The differences in time are within the spread between runs. Part of the extra bu
 ## Rollback
 
 Pause marketplace reads and new delivery intake where necessary, drain workers and respect outstanding leases. Preserve committed outbox rows. Remove replicas before reverting API roles. Restore embedded delivery on one owner and confirm backlog falls. Keep shared counters until limits and cooldowns have elapsed. If shared state was lost, keep outbound reads paused for the longest remaining restriction, including provider cooldowns. Only then disable the queue, clear the shared settings together and return to one process. Redeploy the preceding client and API together if paged browsing needs to be reverted. Verify readiness, authorisation, list refresh, audit writes and notification progress.
+
+## AutoTrader partial observations (#1669)
+
+The worker keeps usable rows in its existing bounded Redis result with `partial_pages` set. It skips writing a long-lived snapshot for that partial result. The history writer may record adverts it saw with completeness false, so absence cannot remove a previously observed advert. The first-page setting changes neither the hourly request budget nor the shared pause. In-flight searches still use the existing lease and deadline.
