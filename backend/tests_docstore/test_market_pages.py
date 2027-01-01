@@ -77,3 +77,25 @@ class InterruptedPages(unittest.IsolatedAsyncioTestCase):
                     got = await ll._autotrader("Volkswagen", "T-Cross", ll.Criteria(2019, 2024))
                 self.assertEqual(got, ([1], total, exact))
                 fetch.assert_awaited_once()
+
+
+class HistoricalResults(unittest.TestCase):
+    def test_history_filters_age_links_and_vehicle_and_projects_only_public_fields(self):
+        from datetime import datetime, timedelta, timezone
+        from services.market_listings import _history_rows
+
+        now = datetime(2027, 1, 1, 15, tzinfo=timezone.utc)
+        base = "https://www.autotrader.co.za/car-for-sale/land-rover/range-rover-sport/v8/"
+        row = {"url": base + "101?tracking=test", "year": 2015, "price": 450000,
+               "fuel": "Petrol", "transmission": "Automatic", "variant": "V8",
+               "submission_ids": ["private"], "last_seen_at": (now - timedelta(hours=71)).isoformat()}
+        rows = [row, row, {**row, "url": base + "102", "last_seen_at": (now - timedelta(hours=72)).isoformat()},
+                {**row, "url": base + "103", "last_seen_at": (now + timedelta(seconds=1)).isoformat()},
+                {**row, "url": base + "104", "fuel": "Diesel"},
+                {**row, "url": base + "105", "year": 2016},
+                {**row, "url": "https://example.org/car-for-sale/land-rover/range-rover-sport/v8/106"},
+                {**row, "url": base.replace("range-rover-sport", "defender") + "107"}]
+        data = _history_rows(rows, "Land Rover", "Range Rover Sport",
+                             ll.Criteria(2015, 2015, "Petrol", "Automatic"), "V8", "", now)
+        self.assertEqual([r["url"] for r in data], [base + "101"])
+        self.assertEqual(set(data[0]), {"url", "price", "year", "variant", "mileage_km", "last_seen", "match"})
