@@ -422,3 +422,7 @@ The cost grows with the photos of the one car on screen, never with the number o
 | 2026-12-16 | 3.10 | Deferred preparation and repeat transfer on Give Cover (#1237, #1240). |
 | 2026-12-16 | 3.11 | Measured all six response orders with 1,050 cars (#1240 review). |
 | 2026-12-16 | 3.12 | Client performance sending explained (#323). Only this section was checked. |
+
+## AutoTrader search cost (#1669)
+
+Normal mode still fetches at most three pages per search. When a later page fails, gathering both outcomes may wait for the slower request within the existing deadline. Successful pages can now supply up to the existing row cap. The optional first-page limit saves up to two outbound requests per search at the cost of narrower coverage. Separate year ranges still count as separate searches. No new retries or scheduled work.
