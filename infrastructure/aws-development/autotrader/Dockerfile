@@ -1,4 +1,4 @@
-FROM haproxy:3.2.31@sha256:8599e41b8a250dbec0e12c70f3a824cd3e447354aacc0083c27cfbec8cd0bcf5
+FROM haproxy:3.2.31@sha256:8c2b495613c8d6181021046ed1d4601f1b0639706d83fbe3d90d77cac09ddd6a
 COPY relay.cfg start.sh /opt/route/
 USER haproxy
 ENTRYPOINT ["sh", "/opt/route/start.sh"]
