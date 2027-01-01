@@ -408,6 +408,20 @@ Within one search the service compares each pair of advert and vehicle trim labe
 
 Compare mixed fuel and transmission results, conflicting body types and different derivatives against the same saved observation. Run the 200 concurrent indexed lookups with the original data and threshold. Expect less benefit from adverts with distinct trims. An uncached external search still depends on provider throughput.
 
+## Optional Cars.co.za search through Apify (#1677)
+
+The Market worker can use [cars_apify](../../backend/services/cars_apify.py) for the Cars.co.za source. The [route](../../backend/routes/live_listings.py) and clients retain the ordinary Market contract. The source is still `carscoza`. AutoTrader, WeBuyCars and the sources permitted for estimates are unchanged. The direct site reader described below remains the default.
+
+The [actor](https://apify.com/davidcastro/cars-co-za-scraper/input-schema) accepts both ends of a year range. Two console trials on 1 January 2027 set both ends to the same year. The 2019 Volkswagen T-Cross returned ten different advert IDs in four seconds and the 2015 Range Rover Sport returned seven in three seconds. These are observations from a free account, with dealer details off. They establish neither ongoing access nor an inventory total. Collection and redisplay rights must be confirmed separately before activation.
+
+1. Reuse the existing authenticated search, per-user and dealership limits, shared queue, request deduplication and worker lease. The saved query and interactive search use Range Rover Sport when Sport starts the derivative of a Range Rover.
+2. Require the shared queue, a worker credential and a positive daily run limit. Check the lease, operational kill switch, pause and global hop budget before each HTTPS request. Reserve a start in Redis before the POST. The counter expires at midnight SAST. Errors after reservation still consume the slot.
+3. POST to the fixed Apify actor with make, model, minimum and maximum year, and recognised fuel and transmission when known. Omit dealer data, submission IDs and raw trim. The actor runs with limited permissions, details and monitoring off, ten listings at most and a USD 0.20 ceiling. A 16-second run timeout and an 18-second server wait fit within the existing 25-second search deadline. Never replay the POST or follow redirects.
+4. Only a successful run for this actor may select the dataset. Fetch an allowlist of public fields from a fixed API origin using a validated dataset ID. A failed run, conflicting delivery count or unusable response returns unavailable. An empty dataset requires explicit confirmation of zero deliveries. No second provider is contacted on failure.
+5. Validate the make, model, year, rand price, link path and advert ID. Keep a main image on the existing approved host. Discard tracking parameters, duplicate IDs, contact fields and unrestricted notes. The shared matching rules determine exact, wider and similar results. A sample never marks missing adverts as sold or removed. A null site total means the app knows only the returned sample size.
+
+The same limits apply to wider searches and refreshes. A tile with an exact own-year match can stop early. A sheet can request adjacent years and then, if necessary, the production range. Each uncached range costs a separate reservation. See [contract tests](../../backend/tests_docstore/test_cars_apify.py).
+
 ## Cars.co.za listings (#1607, in review)
 
 Cars.co.za was a link only: on 5 December 2026 it refused the development server. On 29 December 2026 it answered the same server normally, so it is now read like the other two sites. If it refuses again, the usual pause applies and the pop-up offers its link. Nothing disguises the server to get around a refusal.

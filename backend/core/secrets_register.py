@@ -71,6 +71,13 @@ def _account(id: str, name: str, purpose: str, *, confirmed: bool = True, unconf
 
 
 ENTRIES: tuple = (
+    _entry("cars-apify", "suppliers", "Apify market worker",
+           "Reads filtered Cars.co.za adverts for the Market panel through the optional worker integration.",
+           ("aws_secrets", "railway"), "Issue a restricted replacement in Apify, update only the market worker, "
+           "restart it, check a search and revoke the old credential.",
+           variables=("APIFY_CARS_TOKEN",), also=("CARSCOZA_PROVIDER", "APIFY_CARS_DAILY_RUN_LIMIT"),
+           confirmed=False, unconfirmed="Live console trials only. Worker access has not been provisioned."),
+    _account("acct-apify", "Apify", "Runs the Cars.co.za search and records usage charges."),
     _entry("helpdesk-issues", "operations", "Support issue integration",
            "Lets support managers send reviewed bug and feature summaries and check issue status.",
            ("railway",), "Issue a replacement limited to this repository with Issues read and write. Replace the variable, redeploy, verify an existing issue and revoke the old credential.",

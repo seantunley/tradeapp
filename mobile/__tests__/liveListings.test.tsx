@@ -145,6 +145,25 @@ describe("queued market searches", () => {
 });
 
 describe("live listings results", () => {
+  test("a split Sport badge opens the Cars.co.za Sport search", async () => {
+    mockApiFetch.mockResolvedValue({ ...OK, listings: [] });
+    await render(<LiveListingsResults site="carscoza" {...props} make="LAND ROVER" model="RANGE ROVER"
+      derivative="SPORT 5.0 V8 S/C HSE DYNAMIC" year={2015} carYear={2015} />);
+    expect(await screen.findByText(/2015 Land Rover Range Rover Sport/)).toBeTruthy();
+    const query = new URL("http://t" + mockApiFetch.mock.calls[0][0]).searchParams;
+    expect(query.get("model")).toBe("Range Rover Sport");
+    expect(query.get("car_year")).toBe("2015");
+  });
+
+  test("a capped Cars.co.za sample keeps the usual cards without claiming a site total", async () => {
+    mockApiFetch.mockResolvedValue({ ...OK, total_on_site: null });
+    await render(<LiveListingsResults site="carscoza" {...props} />);
+    expect(await screen.findByText(/3 returned from Cars.co.za/)).toBeTruthy();
+    expect(screen.getByText(/Results may be limited/)).toBeTruthy();
+    expect(screen.getByTestId("live-listings-view-on-site")).toBeTruthy();
+    expect(screen.getByTestId("live-listings-summary")).toBeTruthy();
+  });
+
   test("closing the dialog cancels its outstanding search", async () => {
     mockApiFetch.mockImplementation(() => new Promise(() => {}));
     const dialog = await render(<LiveListingsResults site="autotrader" {...props} />);

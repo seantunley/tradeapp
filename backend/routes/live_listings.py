@@ -61,6 +61,10 @@ async def get_live_listings(
     c = live_listings.Criteria(year, year_to, live_listings.normalise_fuel(fuel),
                                live_listings.normalise_transmission(transmission),
                                live_listings.rating_of(current) if source == "autotrader" else live_listings.DEFAULT_RATING)
+    # Some records put Sport at the beginning of the trim. Save and read the same search.
+    if (source == "carscoza" and make.strip().lower() == "land rover" and model.strip().lower() == "range rover"
+            and derivative.strip().lower().split()[:1] == ["sport"]):
+        model = "Range Rover Sport"
     sub = None
     remember = False
     if submission_id:

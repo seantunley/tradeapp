@@ -1,7 +1,7 @@
 """Live listings: read the public search results of AutoTrader, WeBuyCars and Cars.co.za for one vehicle and
 summarise them (price, mileage, colour spread), so a dealer can compare without leaving the app.
 
-Each site is read the way its own web page loads its results: AutoTrader and Cars.co.za embed the result list as JSON
+By default each site is read the way its own web page loads its results: AutoTrader and Cars.co.za embed the result list as JSON
 in the search page; WeBuyCars' page calls a JSON search service. If a site changes its layout or refuses us, that
 site reports "unavailable" with a link to open the search on the site itself; the others are unaffected.
 
@@ -480,7 +480,15 @@ def parse_carscoza(html: str, make: str, model: str) -> tuple[list[dict], Option
 CARSCOZA_PAGE = 20  # adverts on one of its pages
 
 
-async def _carscoza(make: str, model: str, c: Criteria) -> tuple[list[dict], int, bool]:
+async def _carscoza(make: str, model: str, c: Criteria) -> tuple[list[dict], Optional[int], bool]:
+    provider = os.getenv("CARSCOZA_PROVIDER", "site").strip().lower()
+    if provider == "apify":
+        from services import cars_apify
+        # A capped sample has no site total and cannot prove an older advert disappeared.
+        return await cars_apify.listings(make, model, c), None, False
+    if provider != "site":
+        raise SiteUnavailable("Unknown Cars.co.za provider")
+
     async def read(page: int):
         html = (await net.fetch("carscoza", "GET", carscoza_url(make, model, c, page))).decode("utf-8", "replace")
         return parse_carscoza(html, make, model)
@@ -1099,7 +1107,8 @@ def _own_first(have: dict, got: dict) -> dict:
     rows = [*have["listings"], *(x for x in got["listings"] if x["url"] not in urls)]
     first, last = have["criteria"], got["criteria"]
     out = {**got, "listings": rows, "fetched_at": min(have["fetched_at"], got["fetched_at"]),
-           "total_on_site": max(got["total_on_site"] or 0, len(rows)),
+           "total_on_site": (None if have["total_on_site"] is None or got["total_on_site"] is None
+                             else max(got["total_on_site"], len(rows))),
            "criteria": {**last, "year_from": min(first["year_from"], last["year_from"]),
                         "year_to": max(first["year_to"], last["year_to"])}}
     if have.get("older_observation"):
@@ -1144,7 +1153,8 @@ async def search_own_year_first(source: str, make: str, model: str, c: Criteria,
     if out.get("status") != "ok":
         return out
     card, total, near = kw.get("card"), out.get("total_on_site"), nearby_years(c, car_year)
-    few = total is not None and total < NEARBY_BELOW
+    # With a capped sample the number read can justify widening, never a site-wide count.
+    few = (total if total is not None else out.get("read", NEARBY_BELOW)) < NEARBY_BELOW
     steps = [near] if few else []
     if own_year(c, car_year) and not (few and near.year_from <= c.year_from and c.year_to <= near.year_to):
         steps.append(c)  # unless the years beside it hold every production year

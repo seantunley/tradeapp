@@ -46,7 +46,7 @@ export type Summary = {
 };
 type Result = {
   status: "ok" | "unavailable" | "disabled"; site: string; search_url: string; message?: string;
-  total_on_site?: number; summary?: Summary; derivative_summary?: Summary; listings?: Listing[];
+  total_on_site?: number | null; summary?: Summary; derivative_summary?: Summary; listings?: Listing[];
   criteria?: { fuel?: string | null; transmission?: string | null; year_from: number; year_to: number; rating?: number };
   /** This car's own trim and generation, read the same way as each advert's. */
   car?: { trim: string; trim_key: string; generation: string | null };
@@ -335,6 +335,8 @@ export function LiveListingsResults({
   const unstated = rows.filter((l) => l.unconfirmed?.length).length; // the figure never reads as all confirmed
   const topColour = s.colours[0];
   const widened = f.match !== "exact";
+  const sample = r.total_on_site === null;
+  const found = sample ? `${all.length} returned from ${meta.label}` : `${r.total_on_site ?? 0} listed on ${meta.label}`;
   // Listed under the exact matches, outside the figures, until the person picks a Match filter themselves (#869).
 
   return (
@@ -342,7 +344,7 @@ export function LiveListingsResults({
       {r.older_observation && <Text style={styles.note} testID="market-observation-age">
         Saved prices from {asAt(r.fetched_at)} SAST. Availability and asking prices may have changed.
       </Text>}
-      {header([`${r.total_on_site ?? 0} listed on ${meta.label}`, r.criteria?.fuel, r.criteria?.transmission,
+      {header([found, r.criteria?.fuel, r.criteria?.transmission,
         site === "autotrader" ? (r.criteria?.rating === 0 ? "all dealers" : `dealers rated ${r.criteria?.rating ?? 3}+`) : null, "asking prices"].filter(Boolean).join(" · "))}
       <ViewOnSite url={siteUrl} site={site} styles={styles} colors={colors} />{/* the site itself, in-app (#341) */}
       {DIMS.map((d) => {
@@ -448,7 +450,8 @@ export function LiveListingsResults({
       ) : null}
       {current.more ? <Text style={styles.note} accessibilityLiveRegion="polite" testID="live-listings-more">Looking for adverts from the years around {carYear}…</Text> : null}
       <Text style={styles.note}>
-        Read {all.length} of {r.total_on_site ?? 0} listings on {meta.label}
+        {sample ? `Results may be limited. Read ${all.length} listings on ${meta.label}`
+          : `Read ${all.length} of ${r.total_on_site ?? 0} listings on ${meta.label}`}
         {asAt(r.fetched_at) ? ` as at ${asAt(r.fetched_at)} SAST` : ""}. These are asking prices on
         public adverts, not sold prices or a valuation. The figures cover only the adverts shown
         {similar.length || nearby.length ? " above them, never the listings below." : "."}
