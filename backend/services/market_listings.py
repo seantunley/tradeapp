@@ -373,3 +373,47 @@ def start(background: set) -> asyncio.Task:
     background.add(task)
     task.add_done_callback(background.discard)
     return task
+
+
+async def autotrader_history(make: str, model: str, criteria: ll.Criteria, derivative: str, car_model: str) -> list:
+    """Only for a previously authorised vehicle after live failure. Never populate a live result or its cache."""
+    if not storing() or criteria.year_from != criteria.year_to or criteria.rating != ll.DEFAULT_RATING:
+        return []
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(hours=72)
+    key = search_key("autotrader", make, model, criteria)
+    fields = {k: 1 for k in ("url", "year", "variant", "price", "mileage_km", "fuel", "transmission",
+                            "body", "last_seen_at")}
+    async with asyncio.timeout(0.5):
+        rows = await db[COLL].find({
+            "source": "autotrader", "search_key": key, "status": "active",
+            "last_seen_at": {"$gte": _ts(cutoff), "$lte": _ts(now)},
+        }, {**fields, "_id": 0}, limit=ll.MAX_ROWS).sort("last_seen_at", -1).to_list(ll.MAX_ROWS)
+    return _history_rows(rows, make, model, criteria, derivative, car_model, now)
+
+
+def _history_rows(rows, make, model, criteria, derivative, car_model, now):
+    car = ll.describe(derivative, make, model, car_model)
+    found, seen = [], set()
+    for row in rows[:ll.MAX_ROWS]:
+        try:
+            stamp = datetime.fromisoformat(row["last_seen_at"])
+            if not timedelta(0) <= now - stamp < timedelta(hours=72):
+                continue
+            url = urlsplit(row["url"])._replace(query="", fragment="").geturl()
+            ident = listing_id("autotrader", url)
+            if (not ident or ident in seen or row.get("year") != criteria.year_from
+                    or not isinstance(row.get("variant"), str) or not ll.criteria_verified(row, criteria)
+                    or not ll.names_vehicle(url, make, model, row["variant"])):
+                continue
+            matched = ll.with_trim(row, make, model, car, criteria)
+            price, km = row.get("price"), row.get("mileage_km")
+            if type(price) is not int or price <= 0:
+                continue
+            found.append({"url": url, "year": row["year"], "variant": row["variant"][:120],
+                          "price": price, "mileage_km": km if type(km) is int and km >= 0 else None,
+                          "last_seen": stamp.timestamp(), "match": matched["match"]})
+            seen.add(ident)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue  # A malformed historical row must not hide other observations.
+    return sorted(found, key=lambda r: {"exact": 0, "wider": 1}.get(r["match"], 2))
