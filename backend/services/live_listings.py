@@ -31,6 +31,7 @@ from datetime import date
 from functools import partial
 from urllib.parse import quote, unquote, urlencode, urlsplit
 
+import httpx
 from anyio.lowlevel import RunVar
 
 from core.ops_telemetry import Meter
@@ -312,7 +313,25 @@ def _agreed(totals) -> bool:
     return len(seen) == 1 and None not in seen
 
 
-async def _autotrader(make: str, model: str, c: Criteria) -> tuple[list[dict], int, bool]:
+async def _autotrader_pages(first, read, pages: int) -> tuple[list[dict], int, Optional[bool]]:
+    """None in the accuracy slot means later pages were missed. False means inconsistent or absent counts."""
+    extra = await asyncio.gather(*(read(page) for page in range(2, pages + 1)), return_exceptions=True)
+    got = [first]
+    failed = False
+    for page in extra:
+        if isinstance(page, (SiteUnavailable, Busy, httpx.TransportError, TimeoutError)):
+            failed = True
+        elif isinstance(page, BaseException):
+            raise page  # cancellation and implementation errors must propagate
+        else:
+            got.append(page)
+    listings = [row for page in got for row in page[0]]
+    total = first[1] if failed else got[-1][1]
+    exact = None if failed else _agreed(page[1] for page in got)
+    return listings, len(listings) if total is None else total, exact
+
+
+async def _autotrader(make: str, model: str, c: Criteria) -> tuple[list[dict], int, Optional[bool]]:
     async def read(page: int):
         html = (await net.fetch("autotrader", "GET", autotrader_url(make, model, c, page))).decode("utf-8", "replace")
         return parse_autotrader(html, exact=True)
@@ -320,10 +339,10 @@ async def _autotrader(make: str, model: str, c: Criteria) -> tuple[list[dict], i
     # The first page says how many there are; the others are read together (#1565). net.fetch still sends the site at
     # most two requests at a time, and there are no more of them than one after another.
     first = await read(1)
-    got = [first, *await asyncio.gather(*(read(page) for page in range(2, min(first[2], MAX_PAGES) + 1)))]
-    listings = [row for rows, _total, _pages in got for row in rows]
-    total = got[-1][1]
-    return listings, len(listings) if total is None else total, _agreed(t for _rows, t, _pages in got)
+    if first[2] > 1 and os.getenv("AUTOTRADER_FIRST_PAGE_ONLY") == "1":
+        rows, total, _ = first
+        return rows, len(rows) if total is None else total, None
+    return await _autotrader_pages(first, read, min(first[2], MAX_PAGES))
 
 
 # ---- WeBuyCars: the JSON search service its own page calls ----
@@ -851,6 +870,9 @@ async def _fetch(source: str, make: str, model: str, c: Criteria, submission_id:
     # Every site ends its advert link with the advert's id. Pages can overlap (an advert moved while they were read),
     # so what counts is how many different adverts were read, not how many rows.
     ids = {x["url"].partition("?")[0].rstrip("/").rpartition("/")[2] for x in unique}
+    partial_pages = len(got) > 2 and got[2] is None
+    if partial_pages and not kept:
+        raise SiteUnavailable("No usable adverts in partial results")
     complete = exact and len(ids) == total and left_out["other_vehicle"] == 0
     if archive and on_fresh_read is not None:
         try:  # storing is best effort: it never costs the dealer this answer
@@ -862,6 +884,7 @@ async def _fetch(source: str, make: str, model: str, c: Criteria, submission_id:
             logging.getLogger(__name__).exception("A fresh %s read could not be handed to storage", source)
     # The site's own total is reported as the site gave it; what we read, kept and left out is said beside it.
     return {"listings": kept, "total_on_site": total, "read": len(read), "left_out": left_out,
+            **({"partial_pages": True} if partial_pages else {}),
             "fetched_at": fetched_at, **({} if archive else {"_complete": complete})}
 
 
@@ -1052,6 +1075,8 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
     listings = [with_trim(x, make, model, car, c, prepared=features[i] if features else None, trim_cache=trim_cache)
                 for i, x in enumerate(fetched["listings"])]
     freshness = {"local_observation": True, "older_observation": fetched["_older"]} if fetched.get("_local") else {}
+    if fetched.get("partial_pages"):
+        freshness["partial_pages"] = True
     if card:
         # Narrow only this caller's response, keeping common observations intact.
         if card_year:
@@ -1102,6 +1127,8 @@ def _own_first(have: dict, got: dict) -> dict:
            "total_on_site": max(got["total_on_site"] or 0, len(rows)),
            "criteria": {**last, "year_from": min(first["year_from"], last["year_from"]),
                         "year_to": max(first["year_to"], last["year_to"])}}
+    if have.get("partial_pages"):
+        out["partial_pages"] = True
     if have.get("older_observation"):
         out["older_observation"] = True
     return out
@@ -1155,6 +1182,8 @@ async def search_own_year_first(source: str, make: str, model: str, c: Criteria,
         # A poll of the first read starts (or joins) the next: it was never requested before (market_queue.dispatch).
         got = await search(source, make, model, years, **{**kw, "poll": False})
         if got.get("status") != "ok":
+            if card and out.get("partial_pages") and got["status"] == "unavailable":
+                return out
             if card or not out["listings"]:
                 return got
             return {**out, "status": "pending", "retry_after_ms": got["retry_after_ms"]} if got["status"] == "pending" else out
