@@ -940,3 +940,7 @@ Roll out the [server controls](../modules/ava.md) and versioned audio reader bef
 To withdraw a tool, switch it off in AVA with a reason and check the audit entry. Disabling Show Ava can end video-capable conversations within about 30 seconds. Drain sessions and stop indexed uploads before reverting to a server without the new reader. Keep historical audio, settings revisions and audit records intact.
 
 The independent S3 static recovery copy intentionally retains `microphone=()` in `infrastructure/web-recovery/site.yaml`. In recovery mode the voice guide is unavailable, shows the microphone permission message, and the ordinary manual inspection remains available. Do not relax the recovery policy as part of this development-only fix.
+
+## AutoTrader history during an outage (#1669)
+
+For an approved development rollout, compare a 2015 petrol automatic Range Rover Sport and a 2019 petrol automatic T-Cross. Check that the API and worker revisions match and the dealer build displays history only after a failed live read. Test an expired record and a live result. Roll back the worker, API and dealer build together if historical prices enter live summaries. Existing clients ignore the optional history fields.
