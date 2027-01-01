@@ -632,3 +632,7 @@ The [live sideband](../../backend/services/inspection_live.py) accepts only a re
 
 
 The automatic ownership re-order verification projects only the fields used by derivation and its dispatch fence (including legacy inline PDF where present). Transient verification failures use a persisted 1, 2, 4, then 8 minute backoff, clamped to the original 30-minute ceiling. No backoff authorises a supplier request; a fresh successful derivation is still mandatory.
+
+## AutoTrader pagination (#1669)
+
+The first page must parse before TradeApp requests any later pages. A refusal on that first read still stops the search. A later refusal, busy response or transport failure can leave usable adverts on the other pages. Keep their source order, validate links, deduplicate adverts and apply the same vehicle and year filters. An empty filtered subset cannot establish that the market has no matches. Treat it as unavailable. Never infer that an unseen advert has disappeared from a partial read.
