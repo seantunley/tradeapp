@@ -98,6 +98,21 @@ def preserve_receipt(doc, state, job, stamp):
                        matched=True, db_backup=True, ops_backup=True)
 
 
+def relay_health():
+    """Read both pinned leaves from the running link's read-only bind. Never export PEM data."""
+    mount = run("docker", "inspect", "--format",
+                'link{{range .Mounts}}{{if eq .Destination "/run/at"}}:{{.RW}}:{{.Source}}{{end}}{{end}}',
+                "ta-dev-market-link")
+    if mount == "link":  # direct route, no certificate directory
+        return {}
+    if not mount or not mount.startswith("link:false:/"):
+        return {"relay_client": False, "relay_server": False}
+    directory = Path(mount.split(":", 2)[2])
+    return {"relay_" + role: run("openssl", "x509", "-noout", "-checkend", str(14 * 86400),
+                                "-in", str(directory / filename)) is not None
+            for role, filename in (("client", "client.pem"), ("server", "server.crt"))}
+
+
 def report():
     state = ROOT / "state"
     a, _ = read(state / "nightly-aws")
@@ -133,6 +148,8 @@ def report():
                    market={"ta-dev-market", "ta-dev-market-link"} <= up,
                    notifications="ta-dev-notifications" in up,
                    lago=set(WATCH[4:12]) <= up)
+        if doc["market"]:
+            doc.update(relay_health())
     for field, unit in (("gateway", "ta-gateway.service"), ("timer", "ta-cape-dev-backup.timer")):
         status = run("systemctl", "show", "--property=ActiveState", "--value", unit)
         if status:

@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, jest } from "@jest/globals";
-import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import React from "react";
 import { Alert, Image, Linking, Platform } from "react-native";
 import { Gallery } from "@/src/redesign/give/OpenCar";
@@ -10,10 +10,11 @@ import { TabBar } from "@/src/redesign/TabBar";
 import More from "@/app/(app)/more";
 import GetCover from "@/app/(app)/get-cover";
 import { SavedDrafts } from "@/src/redesign/getcover/SavedDrafts";
-import { GiveMobile, swipeDirection } from "@/src/redesign/give/GiveMobile";
+import { GiveMobile } from "@/src/redesign/give/GiveMobile";
 import { loadGive, useGiveCover } from "@/src/redesign/give/useGiveCover";
 import { VehicleMobile } from "@/src/redesign/vehicle/VehicleMobile";
 import { CoverItem } from "@/src/redesign/vehicle/ReceivedApp";
+import { look, ROOM } from "./giveList";
 
 const mockChoose = jest.fn<() => Promise<any>>();
 jest.mock("expo-image-picker", () => ({
@@ -261,35 +262,24 @@ it("starts each real capture path, resumes the draft and opens only active valua
   await press("resume-draft");
   expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: "/submit", params: { draft: "draft" } });
 });
-it("uses the same Waiting frame for short and long names with or without a Trust Report", async () => {
+it("gives each car its own card, with a way to its reports only when it has a Trust Report", async () => {
   const [first, second] = mockCars.lists.waiting;
-  Object.assign(first, { make_name: "Audi", model_name: "A3", derivative_name: "S3 STRONIC" });
+  Object.assign(first, { make_name: "Audi", model_name: "A3", derivative_name: "S3 STRONIC", open_cover_count: 1 });
   Object.assign(second, { make_name: "Mercedes-Benz", model_name: "C Class C200 AMG LINE A/T" });
   await render(<Feed />);
-  const resize = (height: number) =>
-    fireEvent(screen.getByTestId("waiting-scroll"), "layout", { nativeEvent: { layout: { width: 358, height } } });
-  await resize(600);
-  const expectFrame = () => {
-    expect(screen.getByTestId("waiting-tools")).toHaveStyle({ minHeight: 44 });
-    expect(screen.getByTestId("waiting-photo")).toHaveStyle({ maxHeight: 246 });
-    expect(screen.getByTestId("waiting-info").props.onLayout).toBeUndefined();
-  };
-  expect(screen.queryByTestId("feed-report")).toBeNull();
-  expectFrame();
-  await press("cover-next");
-  expect(screen.getByTestId("feed-report")).toBeTruthy();
-  expect(screen.getByText(/C200 AMG LINE/)).toBeTruthy();
-  expectFrame();
-  await press("cover-prev");
-  expect(screen.getByText("S3 STRONIC")).toBeTruthy();
-  expectFrame();
-  await resize(420);
-  expect(screen.getByTestId("waiting-photo")).toHaveStyle({ maxHeight: 180 });
-  expect(screen.getByTestId("waiting-scroll").props.scrollEnabled).not.toBe(false);
-  await resize(900);
-  expect(screen.getByTestId("waiting-photo")).toHaveStyle({ maxHeight: 365 });
+  await look();
+  const [one, two] = ["card-one", "card-two"].map(id => within(screen.getByTestId(id)));
+  expect(one.getByText("2022 Audi A3")).toBeTruthy();
+  expect(one.getByText("S3 STRONIC")).toBeTruthy();
+  expect(one.getByText("R 220 000")).toBeTruthy();
+  expect(one.getByText("1 cover")).toBeTruthy();
+  expect(one.queryByTestId("feed-report")).toBeNull();
+  expect(two.getByText(/C200 AMG LINE/)).toBeTruthy();
+  expect(two.queryByText(/^\d+ covers?$/)).toBeNull(); // the server didn't say how many
+  await fireEvent.press(two.getByTestId("feed-report"));
+  expect(mockFetch.mock.calls.some(([path]) => path === "/api/cover/submissions/two")).toBe(true);
 });
-it("subtracts the paged list notice and keeps returned prices inside the same Waiting frame", async () => {
+it("says on the card what became of a price and asks for another, and counts the whole list beside the search", async () => {
   const cars = [demo("one"),
     { ...demo("two"), my_cover: { status: "declined", price_zar: 215000 } },
     { ...demo("three"), my_cover: { status: "cancelled", price_zar: 210000 } }];
@@ -298,31 +288,21 @@ it("subtracts the paged list notice and keeps returned prices inside the same Wa
   };
   mockCars.lastVisit = null;
   await render(<Feed />);
-  const resize = (id: string, height: number) =>
-    fireEvent(screen.getByTestId(id), "layout", { nativeEvent: { layout: { width: 358, height } } });
-  expect(within(screen.getByTestId("waiting-notice")).getByText("Showing 3 of 52 cars.")).toBeTruthy();
-  await resize("waiting-scroll", 600);
-  await resize("waiting-notice", 44);
-  const photo = () => screen.getByTestId("waiting-photo");
-  expect(photo()).toHaveStyle({ maxHeight: 202 });
-  for (const status of ["Declined R 215 000 · give another price", "Cancelled · vehicle changed"]) {
-    await press("cover-next");
-    expect(within(photo()).getByText(status)).toBeTruthy();
-    expect(within(screen.getByTestId("waiting-info")).queryByText(status)).toBeNull();
-    expect(photo()).toHaveStyle({ maxHeight: 202 });
+  await look();
+  expect(screen.getByTestId("give-count")).toHaveTextContent("52 cars");
+  expect(screen.getByTestId("give-more")).toBeTruthy();
+  expect(screen.queryByText(/Showing 3 of 52/)).toBeNull();
+  expect(screen.getByTestId("place-one")).toHaveTextContent("Place cover");
+  for (const [id, status] of [["two", "Declined R 215 000 · give another price"], ["three", "Cancelled · vehicle changed"]]) {
+    expect(within(screen.getByTestId("card-" + id)).getByText(status)).toBeTruthy();
+    expect(screen.getByTestId("place-" + id)).toHaveTextContent("Give another price");
   }
-  await resize("waiting-notice", 88);
-  expect(photo()).toHaveStyle({ maxHeight: 158 });
-  await resize("waiting-notice", 0);
-  expect(photo()).toHaveStyle({ maxHeight: 246 });
 });
-it("keeps manual refresh in the Waiting pager without an extra notice row", async () => {
+it("offers Refresh above the cars in every list while automatic refresh is off", async () => {
   const manual = jest.spyOn(economy, "manualMonitoring").mockReturnValue(true);
   try {
     const view = await render(<Feed />);
     expect(screen.queryByText(/Automatic refresh is off/)).toBeNull();
-    const refresh = screen.getByTestId("give-refresh");
-    expect(within(screen.getByTestId("car-pager")).getByLabelText("Refresh now")).toBe(refresh);
     mockReload.mockClear();
     await press("give-refresh");
     expect(mockReload).toHaveBeenCalledTimes(1);
@@ -336,67 +316,69 @@ it("keeps manual refresh in the Waiting pager without an extra notice row", asyn
     manual.mockRestore();
   }
 });
-it("keeps skip out of both directions, is bounded, and never writes while browsing", async () => {
-  expect([
-    swipeDirection(-70, 12, 0),
-    swipeDirection(65, 6, 1),
-    swipeDirection(8, 90, 1),
-    swipeDirection(65, 0, 2),
-    swipeDirection(35, 0, 0),
-  ]).toEqual([1, -1, 0, 0, 0]);
-  const v = await render(<Feed />);
+it("keeps Skip apart from Previous and Next on a car's page, is bounded, and writes nothing while browsing", async () => {
+  mockFetch.mockImplementation(async path => {
+    const id = /^\/api\/cover\/submissions\/(one|two)$/.exec(path)?.[1];
+    return id ? { submission: demo(id), can_place_cover: true } : {};
+  });
+  const disabled = (id: string) => screen.getByTestId(id).props.accessibilityState.disabled;
+  await render(<Feed />);
+  await look();
   expect(screen.queryByText("Skip car")).toBeNull();
-  expect(within(screen.getByTestId("car-pager")).queryByTestId("vehicle-actions")).toBeNull();
-  expect(screen.getByTestId("cover-prev").props.accessibilityState.disabled).toBe(true);
+  for (const id of ["car-pager", "vehicle-actions"]) expect(screen.queryByTestId(id)).toBeNull(); // the list is scrolled
+  expect(mockFetch.mock.calls.filter(([, init]) => init?.method)).toHaveLength(0);
+  await press("details-one");
+  const car = () => within(screen.getByTestId("cover-car"));
+  expect(car().getByText("Car 1 of 2")).toBeTruthy();
+  expect(disabled("cover-prev")).toBe(true);
+  expect(within(screen.getByTestId("car-pager")).queryByText("Skip car")).toBeNull();
   await press("vehicle-actions");
   await press("skip-car");
-  expect(screen.getByTestId("card-two")).toBeTruthy();
-  expect(screen.getByTestId("cover-next").props.accessibilityState.disabled).toBe(true);
-  mockCars = { ...mockCars, lists: { ...mockCars.lists, waiting: [demo("two"), demo("one")] } };
-  await v.rerender(<Feed />);
-  expect(screen.getByTestId("card-two")).toBeTruthy();
-  await press("cover-next");
-  expect(screen.getByTestId("card-one")).toBeTruthy();
-  await press("cover-prev");
-  expect(screen.getByTestId("card-two")).toBeTruthy();
-  expect(mockFetch.mock.calls.filter(([, init]) => init?.method)).toHaveLength(0);
+  expect(car().getByText("TA-two")).toBeTruthy();
+  expect(disabled("cover-next")).toBe(true);
+  await press("vehicle-actions");
+  await press("skip-car"); // the last one goes round to the first
+  expect(car().getByText("TA-one")).toBeTruthy();
+  expect(mockFetch.mock.calls.filter(([path, init]) => init?.method && !path.startsWith("/api/cover/views/"))).toHaveLength(0);
 });
-it("keeps the first visible car when a new listing arrives, and falls back when that car leaves", async () => {
+it("puts a new listing in its place without replacing the car being read, and drops one that left", async () => {
   const v = await render(<Feed />);
+  const shown = () => screen.getAllByTestId(/^card-/).map(card => card.props.testID);
   mockCars = { ...mockCars, lists: { ...mockCars.lists, waiting: [demo("new"), demo("one")] } };
   await v.rerender(<Feed />);
-  expect(screen.getByTestId("card-one")).toBeTruthy();
+  await look();
+  expect(shown()).toEqual(["card-new", "card-one"]);
   mockCars = { ...mockCars, lists: { ...mockCars.lists, waiting: [demo("new")] } };
   await v.rerender(<Feed />);
-  expect(screen.getByTestId("card-new")).toBeTruthy();
-  expect(screen.queryByTestId("vehicle-actions")).toBeNull();
+  expect(shown()).toEqual(["card-new"]);
 });
-it("keeps the next waiting position and the open car's pager after a middle car leaves", async () => {
+it("keeps the open car's pager after that car leaves the list", async () => {
   const waiting = ["a", "b", "c", "one", "two"].map(demo);
   mockCars.lists.waiting = waiting;
   const view = await render(<Feed />);
-  for (let i = 0; i < 3; i++) await press("cover-next");
+  await look();
   await press("details-one");
   await screen.findByTestId("cover-car");
   mockCars = { ...mockCars, lists: { ...mockCars.lists, waiting: waiting.filter(c => c.id !== "one") } };
   await view.rerender(<Feed />);
   const car = within(screen.getByTestId("cover-car"));
+  expect(car.getByText("TA-one")).toBeTruthy();
+  expect(car.getByText("Car 4 of 5")).toBeTruthy();
   expect(car.getByTestId("vehicle-actions")).toBeTruthy();
   expect(car.getByTestId("cover-prev").props.accessibilityState.disabled).toBe(false);
   expect(car.getByTestId("cover-next").props.accessibilityState.disabled).toBe(false);
   await fireEvent.press(car.getByTestId("bar-back")); // the bottom bar's Back (#1399)
   expect(screen.getByTestId("card-two")).toBeTruthy();
-  mockCars = { ...mockCars, lists: { ...mockCars.lists, waiting: waiting.slice(0, 3) } };
-  await view.rerender(<Feed />);
-  expect(screen.getByTestId("card-c")).toBeTruthy();
+  expect(screen.queryByTestId("card-one")).toBeNull();
 });
 it.each([
   ["details-one", "cover-car"],
   ["open-filters", "give-filters"],
-])("dismisses %s on blur and keeps the same card on return", async (button, overlay) => {
+])("dismisses %s on blur and keeps the dealer's place in the list", async (button, overlay) => {
   mockCars.lists.waiting = [demo("two"), demo("one")];
   const view = await render(<Feed />);
-  await press("cover-next");
+  await look();
+  const list = screen.getByTestId("give-list"), card = screen.getByTestId("card-one");
   await press(button);
   await screen.findByTestId(overlay);
   for (const focused of [false, true]) {
@@ -404,7 +386,8 @@ it.each([
     await view.rerender(<Feed />);
     expect(screen.queryByTestId(overlay)).toBeNull();
   }
-  expect(screen.getByTestId("card-one")).toBeTruthy();
+  expect(screen.getByTestId("give-list")).toBe(list); // the same list, where it was
+  expect(screen.getByTestId("card-one")).toBe(card);
 });
 it.each(["012", "021", "102", "120", "201", "210"])("protects the front of Waiting across busy lists in order %s", async order => {
   bumpAuthGeneration();
@@ -442,7 +425,7 @@ it.each(["012", "021", "102", "120", "201", "210"])("protects the front of Waiti
     .toEqual(Array.from({ length: 64 }, (_, i) => key(0, i)));
 });
 
-it("restores confirmed thumbnails across all three fresh Give lists before preparing Next", async () => {
+it("restores confirmed thumbnails across all three fresh Give lists", async () => {
   bumpAuthGeneration();
   const signal = new AbortController().signal;
   const ids = ["two", "given", "declined"];
@@ -475,27 +458,27 @@ it("restores confirmed thumbnails across all three fresh Give lists before prepa
   });
   expect(mockFetch).toHaveBeenCalledTimes(6);
   await render(<Feed />);
-  const prepared = screen.getByTestId("next-feed-photo", { includeHiddenElements: true });
-  expect(prepared.props.source.uri).toBe(images[0]);
-  await press("cover-next");
-  expect(screen.getByTestId("feed-photo") === prepared).toBe(true);
+  await look();
+  expect(within(screen.getByTestId("card-two")).getByTestId("feed-photo").props.source.uri).toBe(images[0]);
   await act(async () => { bumpAuthGeneration(); });
   await load(true);
 });
 
-it("reuses exactly one inline Waiting image on Next without requesting detail or marking a view", async () => {
+it("prepares the next car from the photo the list already has, never from a link", async () => {
   const thumbnail = "data:image/jpeg;base64,AAAA";
-  mockCars.lists.waiting = [demo("one"), { ...demo("two"), thumbnail }, { ...demo("three"), thumbnail: "https://example.test/content.jpg" }];
-  await render(<Feed />);
   const hidden = { includeHiddenElements: true };
-  const warmed = screen.getByTestId("next-feed-photo", hidden);
-  expect(warmed.props.source.uri).toBe(thumbnail);
-  expect(screen.queryByTestId("next-feed-photo")).toBeNull();
-  await fireEvent(warmed, "load");
-  await press("cover-next");
-  expect(screen.getByTestId("feed-photo") === warmed).toBe(true);
-  expect(screen.queryByTestId("next-feed-photo", hidden)).toBeNull();
-  expect(mockFetch.mock.calls.map(([path]) => path)).toEqual(["/api/cover/saved-searches"]);
+  mockCars.lists.waiting = [demo("one"), { ...demo("two"), thumbnail }];
+  const view = await render(<Feed />);
+  await press("details-one");
+  await screen.findByTestId("next-car-preview", hidden);
+  expect(screen.getByTestId("opening-thumbnail", hidden).props.source.uri).toBe(thumbnail);
+  expect(screen.queryByTestId("opening-thumbnail")).toBeNull();
+  mockCars = { ...mockCars, lists: { ...mockCars.lists, waiting: [demo("one"), { ...demo("two"), thumbnail: "https://example.test/content.jpg" }] } };
+  await view.rerender(<Feed />);
+  expect(screen.getByTestId("next-car-preview", hidden)).toBeTruthy();
+  expect(screen.queryByTestId("opening-thumbnail", hidden)).toBeNull();
+  expect(mockFetch.mock.calls.map(([path]) => path))
+    .toEqual(["/api/cover/saved-searches", "/api/cover/submissions/one", "/api/cover/views/one"]);
 });
 
 function waitingThumbnails(count: number) {
@@ -511,51 +494,48 @@ function waitingThumbnails(count: number) {
   return { waiting, reads };
 }
 
-it("reverses through recent Waiting photos without a read and bounds the window on long feeds", async () => {
-  const { waiting, reads } = waitingThumbnails(40);
+it("reads each photo once, near the screen, however far the dealer scrolls down and back", async () => {
+  const { waiting, reads } = waitingThumbnails(30);
   mockCars.windows.waiting = { submissions: waiting, total: 20000, unfiltered_total: 20000, next_start: 40 };
   mockCars.lastVisit = null;
-  const clock = jest.spyOn(Date, "now").mockReturnValue(Date.now());
-  try {
-    await render(<Feed />);
-    expect(reads).toEqual(["v0", "v1"]);
-    for (let i = 1; i <= 7; i++) await press("cover-next");
-    expect(reads).toEqual(waiting.slice(0, 10).map(c => c.id));
-    const hidden = { includeHiddenElements: true };
-    expect(screen.getByTestId("later-feed-photo", hidden).props.source.uri).toContain("v9");
-    for (let i = 6; i >= 0; i--) {
-      const previous = screen.getByTestId("previous-feed-photo", hidden);
-      await press("cover-prev");
-      expect(screen.getByTestId("feed-photo") === previous).toBe(true);
-      expect(previous.props.source.uri).toBe("data:image/jpeg;base64,v" + i);
-    }
-    expect(reads).toHaveLength(10);
-    for (let i = 1; i <= 20; i++) await press("cover-next");
-    expect(reads).toEqual(waiting.slice(0, 23).map(c => c.id));
-    for (let i = 19; i >= 0; i--) await press("cover-prev");
-    expect(reads.filter(id => id === "v0")).toHaveLength(2);
-    expect(reads.filter(id => id === "v19")).toHaveLength(1);
-    expect(mockFetch.mock.calls.some(([path]) => path.includes("start=40"))).toBe(false);
-  } finally {
-    clock.mockRestore();
-  }
+  await render(<Feed />);
+  await look(0, 800);
+  const near = reads.length;
+  expect(near).toBeGreaterThanOrEqual(2); // both cars on screen
+  expect(near).toBeLessThanOrEqual(7);
+  expect(reads).toEqual(waiting.slice(0, near).map(c => c.id));
+  for (let at = 2; at <= 20; at += 2) await look(at * ROOM, 800);
+  const down = reads.length;
+  expect(down).toBeLessThanOrEqual(20 + near);
+  for (let at = 18; at >= 0; at -= 2) await look(at * ROOM, 800);
+  expect(within(screen.getByTestId("card-v0")).getByTestId("feed-photo").props.source.uri).toContain("v0");
+  expect(reads).toHaveLength(down);
+  expect(new Set(reads).size).toBe(down);
+  expect(mockFetch.mock.calls.some(([path]) => path.includes("start=40"))).toBe(false);
 });
 
-it("spends no speculative reads on data saver and still returns to the previous picture", async () => {
+it("reads fewer photos ahead on data saver and still shows the earlier ones on the way back", async () => {
   const os = Platform.OS;
   const original = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const first = async (saveData: boolean) => {
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: { connection: { saveData } } });
+    const { reads } = waitingThumbnails(12);
+    const page = await render(<Feed />);
+    await look(0, 800);
+    return { page, reads, n: reads.length };
+  };
   try {
     Platform.OS = "web";
-    Object.defineProperty(globalThis, "navigator", { configurable: true, value: { connection: { saveData: true } } });
-    const { reads } = waitingThumbnails(8);
-    await render(<Feed />);
-    expect(reads).toEqual(["v0"]);
-    await press("cover-next");
-    await press("cover-next");
-    await press("cover-prev");
-    await press("cover-prev");
-    expect(screen.getByTestId("feed-photo").props.source.uri).toContain("v0");
-    expect(reads).toEqual(["v0", "v1", "v2"]);
+    const usual = await first(false);
+    await usual.page.unmount();
+    const { reads, n } = await first(true);
+    expect(n).toBeGreaterThanOrEqual(2);
+    expect(n).toBeLessThan(usual.n);
+    await look(5 * ROOM, 800);
+    const down = reads.length;
+    await look(0, 800);
+    expect(within(screen.getByTestId("card-v0")).getByTestId("feed-photo").props.source.uri).toContain("v0");
+    expect(reads).toHaveLength(down);
   } finally {
     Platform.OS = os;
     if (original) Object.defineProperty(globalThis, "navigator", original);
@@ -609,7 +589,7 @@ it("defers preparation and cancels it if Next is tapped before idle", async () =
 it("keeps just one inactive car from the frozen order and evicts removed listings", async () => {
   const thumb = "data:image/jpeg;base64,AAAA";
   const two = { ...demo("two"), thumbnail: thumb, colour: "Lime", overall_condition: "Excellent", vin: "private-vin" };
-  const three = { ...demo("three"), thumbnail: thumb };
+  const three = { ...demo("three"), thumbnail: "data:image/jpeg;base64,BBBB" };
   mockCars.lists.waiting = [demo("one"), two, three];
   const view = await render(<Feed />);
   await press("details-one");
@@ -618,14 +598,14 @@ it("keeps just one inactive car from the frozen order and evicts removed listing
   const preview = () => within(screen.getByTestId("next-car-preview", hidden));
   await screen.findByTestId("next-car-preview", hidden);
   expect(screen.queryByTestId("next-car-preview")).toBeNull();
-  expect(preview().queryByText(/Lime|Excellent/, hidden)).toBeNull();
-  expect(preview().queryByText("private-vin", hidden)).toBeNull();
+  const photo = () => preview().getByTestId("opening-thumbnail", hidden).props.source.uri;
+  expect(photo()).toBe(thumb);
+  expect(preview().queryByText(/./, hidden)).toBeNull(); // a photo and no words
   expect(preview().queryByTestId("cover-panel", hidden)).toBeNull();
-  expect(preview().queryByTestId("open-reports", hidden)).toBeNull();
   expect(preview().queryAllByRole("button", hidden)).toHaveLength(0);
   mockCars = { ...mockCars, lists: { ...mockCars.lists, waiting: [demo("one"), three, two] } };
   await view.rerender(<Feed />);
-  expect(preview().getByText("TA-two", hidden)).toBeTruthy();
+  expect(photo()).toBe(thumb);
   mockCars = { ...mockCars, lists: { ...mockCars.lists, waiting: [demo("one"), three] } };
   await view.rerender(<Feed />);
   expect(screen.queryByTestId("next-car-preview", hidden)).toBeNull();
@@ -661,7 +641,8 @@ it.each(["revisioned", "legacy", "existing"])("opens %s Details without a photo-
   await act(async () => { finish(); });
   expect(screen.queryByTestId("cover-car-loading")).toBeNull();
   const detail = within(screen.getByTestId("cover-car"));
-  expect(detail.getByText("Condition & recon · Subject to View")).toBeTruthy();
+  expect(detail.getByTestId("car-recon")).toHaveTextContent(/Condition & recon\s*Subject to View/);
+  expect(detail.getByLabelText("Condition: Subject to View")).toBeTruthy();
   expect(detail.queryByText(/Excellent/)).toBeNull();
   expect(detail.getByTestId("gallery-opening-thumbnail").props.source.uri).toBe(thumbnail);
   expect(detail.getByTestId("cover-panel")).toBeTruthy();
@@ -683,7 +664,7 @@ it.each(["same", "revision", "price", "closed", "refused", "condition"])("drafts
   await render(<Feed />);
   await press("place-one");
   const opening = within(screen.getByTestId("cover-card-draft"));
-  expect(opening.getByText("Condition & recon · Subject to View")).toBeTruthy();
+  expect(opening.getByLabelText("Condition: Subject to View")).toBeTruthy();
   expect(opening.queryByText(/Excellent/)).toBeNull();
   const field = opening.getByTestId("cover-value");
   await fireEvent.changeText(field, "235000");
@@ -783,6 +764,7 @@ it.each(["inline", "lazy"])("Next keeps the %s preview off screen during verific
     return {};
   });
   await render(<Feed />);
+  await look();
   await press("details-one");
   const first = within(await screen.findByTestId("cover-car"));
   expect(mockFetch.mock.calls.some(([path]) => path.endsWith("/two"))).toBe(false);
@@ -936,23 +918,54 @@ it.each([
   await render(<CoverItem c={{ id: "A", status, price_zar: 100000 }} best={false} deal={undefined} valuation={null} now={0} />);
   expect(screen.getByText(label)).toBeTruthy();
 });
-it("starts at the first result on Apply and chip removal, but keeps the position on Cancel", async () => {
+it("applies and removes a filter on the list itself, and changes nothing on Cancel", async () => {
   mockCars.lists.waiting = ["a", "b", "c", "d", "e", "f"].map(id => ({
     ...demo(id), has_trust_report: !["a", "d"].includes(id),
   }));
+  const shown = () => screen.getAllByTestId(/^card-/).map(card => card.props.testID.slice(5)).join("");
   await render(<Feed />);
-  for (let i = 0; i < 3; i++) await press("cover-next");
+  await look(0, 6000);
+  expect(shown()).toBe("abcdef");
   await press("open-filters");
   await press("give-reports-with");
   await press("give-filters-x");
-  expect(screen.getByTestId("card-d")).toBeTruthy();
+  expect(shown()).toBe("abcdef");
   await press("open-filters");
   await press("give-reports-with");
   await press("apply-filters");
-  expect(screen.getByTestId("card-b")).toBeTruthy();
-  await press("cover-next");
+  await look(0, 6000);
+  expect(shown()).toBe("bcef");
+  expect(screen.getByTestId("give-count")).toHaveTextContent("4 cars");
+  expect(screen.getByText("Filters · 1")).toBeTruthy();
   await fireEvent.press(screen.getByLabelText("Remove With Trust Report"));
-  expect(screen.getByTestId("card-a")).toBeTruthy();
+  await look(0, 6000);
+  expect(shown()).toBe("abcdef");
+});
+
+it("searches and picks a body type from above the list, and Reset in Filters keeps the search", async () => {
+  mockCars.lists.waiting = [{ ...demo("one"), body_type: "Bakkie" }, { ...demo("two"), model_name: "Corolla", body_type: "Sedan" }];
+  await render(<Feed />);
+  await look();
+  await press("body-Sedan");
+  await look();
+  expect(screen.queryByTestId("card-one")).toBeNull();
+  expect(screen.getByTestId("card-two")).toBeTruthy();
+  expect(screen.getByTestId("body-Sedan").props.accessibilityState.selected).toBe(true);
+  expect(screen.queryByLabelText("Remove Sedan")).toBeNull(); // its own button shows it
+  await press("body-Sedan"); // pressed again, it is off
+  await fireEvent.changeText(screen.getByTestId("give-search"), "hilux");
+  await waitFor(() => expect(screen.queryByTestId("card-two")).toBeNull());
+  expect(screen.getByTestId("card-one")).toBeTruthy();
+  expect(screen.getByTestId("give-search").props.value).toBe("hilux");
+  expect(screen.getByText("Filters")).toBeTruthy(); // the search isn't counted there
+  await press("open-filters");
+  await press("give-reports-with");
+  await press("reset-filters");
+  await press("apply-filters");
+  expect(screen.getByTestId("give-search").props.value).toBe("hilux");
+  await fireEvent.press(screen.getByLabelText("Clear search"));
+  await look();
+  expect(screen.getByTestId("card-two")).toBeTruthy();
 });
 it("previews and cancels filters, applies them together and combines saved vehicles across queues", async () => {
   await render(<Feed />);
@@ -964,12 +977,16 @@ it("previews and cancels filters, applies them together and combines saved vehic
   await press("open-filters");
   await press("give-reports-with");
   await press("apply-filters");
+  await look();
   expect(screen.getByTestId("card-two")).toBeTruthy();
   await fireEvent.press(screen.getByLabelText("Remove With Trust Report"));
   await press("give-saved");
-  expect(screen.getByTestId("car-two")).toBeTruthy();
-  expect(screen.getByTestId("car-given")).toBeTruthy();
-  expect(screen.queryByTestId("car-one")).toBeNull();
+  await look();
+  expect(screen.getByTestId("card-two")).toBeTruthy();
+  const given = within(screen.getByTestId("card-given"));
+  expect(given.getByText("Your cover R 240 000")).toBeTruthy();
+  expect(given.queryByTestId("place-given")).toBeNull(); // a standing cover is changed on the car's page
+  expect(screen.queryByTestId("card-one")).toBeNull();
 });
 it("submits the reviewed price and current vehicle revision once, then refreshes the feed", async () => {
   await render(<Feed />);

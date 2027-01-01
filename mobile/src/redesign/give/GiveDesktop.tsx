@@ -30,7 +30,7 @@ import { rowTag } from "./view";
 import { Recommendation } from "./Recommendation";
 import { autoName, type Saved } from "./useSaved";
 
-const sorts: Record<GiveSortKey, string> = {
+const sorts: Record<Exclude<GiveSortKey, "created">, string> = {
   left: "Open for covers", car: "Vehicle", status: "Your status", trade: "Trade value", retail: "Retail value", ref: "TA number",
   plate: "Registration", prov: "Province", km: "Mileage", source: "Source", covers: "Covers",
 };
@@ -148,7 +148,7 @@ export function GiveDesktop({ g, open, flash, onFlashX, onPing }: GiveScreenProp
                 expanded={filterOpen} onPress={() => setFilterOpen(true)} testID="give-filters" />
               <SelectBox label="Sort by" value={g.forYou ? "for-you" : g.sort.key}
                 options={[...(g.personalised ? [{ value: "for-you", label: "For you" }] : []),
-                  ...(Object.keys(sorts) as GiveSortKey[]).map(key => ({ value: key as string, label: sorts[key] }))]}
+                  ...Object.entries(sorts).map(([value, label]) => ({ value, label }))]}
                 onChange={key => {
                   if (key === "for-you") g.restoreOrder();
                   else if (key && (g.forYou || key !== g.sort.key)) g.sortBy(key as GiveSortKey);

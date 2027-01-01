@@ -114,7 +114,7 @@ export function useGiveCover() {
   const [tab, setTab] = useState<Tab>("waiting");
   // Until the visit answers, another tab's own baseline keeps its first page usable without an extra query.
   const lastVisit = data?.results.waiting ? data.lastVisit : data?.windows[tab]?.last_visit_at ?? null;
-  const [sort, setSort] = useState<GiveSort>(FIRST_SORT); // the desktop table's column sort; the phone's feed keeps the list order
+  const [sort, setSort] = useState<GiveSort>(FIRST_SORT); // the order the dealer chose; it counts only while `manual`
   const [f, setF] = useState<Filters>(NO_FILTERS);
   // Only live keystrokes need grouping. A committed filter sheet or saved
   // search is already complete, even when it contains a text query.
@@ -279,10 +279,12 @@ export function useGiveCover() {
     leftLists: (id: string) => !!data && TAB_LIST.every(k => data.results[k] && next?.[k] == null && !data.cut[k]) && !byId.has(id),
     tuning, tune, waitingCars: lists?.waiting ?? [],
     picks, learning, editing, edit, savePicks, personalised, forYou, restoreOrder: () => setManual(false),
-    // Restart the phone pager once the personalised window arrives. An older favourite may have been
+    // Restart the phone's list once the personalised window arrives. An older favourite may have been
     // beyond the previous read cap. Routine refreshes must still keep the current car by identity.
     preferenceKey: JSON.stringify([picks, learning, awaitingWindow]),
     cars, updatedAt: data?.updatedAt, loading, error, hasData: !!lists && !awaiting && !failedTab && (!remote || !!page), tab, setTab, sort,
+    /** An order was chosen on a phone; `restoreOrder` goes back to the list's own. */
+    manual, sortTo: (next: GiveSort) => { setManual(true); setSort(next); },
     sortBy: (key: GiveSortKey) => {
       setManual(true);
       setSort(s => forYou ? { key, dir: 1 } : nextSort(s, key));

@@ -12,7 +12,14 @@ import type { Give } from "./useGiveCover";
 type Props = { car: GiveCar; g: Give };
 const showPicks = (g: Give) => g.tab === "waiting" && !g.savedOnly && g.picks != null;
 
+const star = "M12 3l2.7 5.8 6.3.8-4.6 4.4 1.2 6.2L12 17.1 6.4 20.2l1.2-6.2L3 9.6l6.3-.8z";
 const heart = "M12 21C10 19.4 2 14 2 8.4C2 2.6 8.8 1.2 12 6C15.2 1.2 22 2.6 22 8.4C22 14 14 19.4 12 21Z";
+
+const Star = () => <Svg width={20} height={20} viewBox="0 0 24 24" aria-hidden><Path d={star} fill={C.reportGold} /></Svg>;
+
+/** A favourite make's star, on the car's own page. It is changed in the list. */
+export const FavouriteMake = ({ car, g }: Props) => showPicks(g) && g.picks?.[makeKey(car.make_name ?? "")] === 2
+  ? <View accessible accessibilityRole="image" accessibilityLabel="Favourite make"><Star /></View> : null;
 
 function PreferenceHeart({ liked }: { liked: boolean }) {
   const id = "heart" + React.useId().replace(/[^a-zA-Z0-9]/g, "");
@@ -31,6 +38,7 @@ function PreferenceHeart({ liked }: { liked: boolean }) {
   </Svg>;
 }
 
+/** `phone`: the mark alone, for a card whose heading already names the make. */
 export function MakePreference({ car, g, phone }: Props & { phone?: boolean }) {
   if (!showPicks(g)) return null;
   const name = car.make_name?.trim();
@@ -40,9 +48,14 @@ export function MakePreference({ car, g, phone }: Props & { phone?: boolean }) {
   const vote = g.picks?.[key];
   const state = vote === 2 ? "Favourite" : vote === 1 ? "Liked" : vote === -1 ? "Passed" : "No preference";
   const mark = vote === 2 ? "★" : vote === -1 ? "⊖" : null;
-  return <Pressable accessibilityRole="button" accessibilityLabel={"Change preference for " + name + ", " + state}
-    onPress={event => { event.stopPropagation(); g.tune(name); }}
-    style={{ minHeight: phone ? 44 : 36, alignSelf: "flex-start", maxWidth: "100%",
+  const press = { accessibilityRole: "button" as const, accessibilityLabel: "Change preference for " + name + ", " + state,
+    onPress: (event: { stopPropagation: () => void }) => { event.stopPropagation(); g.tune(name); } };
+  if (phone) return <Pressable {...press} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
+    {vote === 2 ? <Star />
+      : vote === -1 ? <Text style={{ ...body(600), fontSize: 18, color: C.paper }}>⊖</Text> : <PreferenceHeart liked={vote === 1} />}
+  </Pressable>;
+  return <Pressable {...press}
+    style={{ minHeight: 36, alignSelf: "flex-start", maxWidth: "100%",
       flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 4 }}>
     {logo || key === "riddara" ? <View testID="preference-logo" aria-hidden style={{
       width: 32, height: 32, borderRadius: 16, flexShrink: 0, alignItems: "center", justifyContent: "center",

@@ -20,6 +20,22 @@ RECENT = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
 pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
 
 
+SETTLE_S = 5  # how long run() lets the app's background work finish before it is cancelled
+
+
+async def settle():
+    """Everything else this loop still runs ends before the schema is dropped: a write still going, such as an audit
+    record, can deadlock DROP (#1660). Work that never ends by itself is cancelled."""
+    loop, me = asyncio.get_running_loop(), asyncio.current_task()
+    end = loop.time() + SETTLE_S
+    while (left := asyncio.all_tasks() - {me}) and loop.time() < end:
+        await asyncio.wait(left, timeout=end - loop.time())
+    for task in left:
+        task.cancel()
+    if left:
+        await asyncio.wait(left, timeout=SETTLE_S)
+
+
 def run(monkeypatch, scenario):
     os.environ.setdefault("JWT_SECRET", "test-only")
     os.environ.setdefault("ADMIN_PASSWORD", "test-only")
@@ -58,6 +74,7 @@ def run(monkeypatch, scenario):
             while pending := [t for t in (*auth_routes._RESET_MAILS, *notify_outbox._BACKGROUND)
                               if t.get_loop() is loop and not t.done()]:
                 await asyncio.gather(*pending)
+            await settle()
             pool = await client._pool.get()
             async with pool.acquire() as c:
                 await c.execute(f'DROP SCHEMA IF EXISTS "{db._schema}" CASCADE')
@@ -69,6 +86,28 @@ def run(monkeypatch, scenario):
 
 def auth(tok):
     return {"Authorization": f"Bearer {tok}"}
+
+
+def test_background_work_ends_before_the_schema_is_dropped(monkeypatch):
+    """#1660: a write the app started and didn't wait for is finished first; work that never ends is cancelled."""
+    monkeypatch.setitem(run.__globals__, "SETTLE_S", 0.6)
+    ended = []
+
+    async def scenario(api, tokens, db):
+        async def late_write():
+            await asyncio.sleep(0.2)
+            await db.audit_events.insert_one({"id": "late"})
+            ended.append("written")
+
+        async def for_ever():
+            try:
+                await asyncio.Event().wait()
+            finally:
+                ended.append("cancelled")
+        return [asyncio.create_task(late_write()), asyncio.create_task(for_ever())]
+
+    run(monkeypatch, scenario)
+    assert ended == ["written", "cancelled"]
 
 
 def test_sign_in(monkeypatch):

@@ -369,6 +369,12 @@ jobs:
         run: |
           node --test infrastructure/aws-development/redirect.test.mjs
           python3 -m unittest discover -s infrastructure/aws-development -p 'test_*.py' -v
+          python3 -m unittest discover -s infrastructure/aws-development/autotrader -p 'test_*.py' -v
+      - name: Offline development market link TLS checks
+        working-directory: infrastructure/aws-development/autotrader
+        run: |
+          docker pull "$(awk '/^FROM / {print $2}' Dockerfile)"
+          sudo sh smoke.sh
       - name: Check the development configuration kit and render the verifier
         run: |
           node --test infrastructure/recovery/kit/test.mjs

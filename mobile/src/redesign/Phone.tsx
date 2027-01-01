@@ -4,7 +4,7 @@ import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "r
 import { LinearGradient } from "expo-linear-gradient";
 import { body, heading, TYPE } from "./fonts";
 import { C, HOME, CONTROL } from "./tokens";
-import { NavIcon } from "./NavIcon";
+import { NavIcon, type IconName } from "./NavIcon";
 import { InfoTip } from "./InfoTip";
 import { ListPhoto, type ListPicture } from "./ListPhoto";
 import type { TermTip } from "./keyTerms";
@@ -110,6 +110,7 @@ export function PhoneRow({
 
 export function Disclosure({
   title,
+  icon,
   summary,
   initiallyOpen = false,
   onExpand,
@@ -118,6 +119,7 @@ export function Disclosure({
   testID,
 }: {
   title: string;
+  icon?: IconName;
   summary?: string;
   initiallyOpen?: boolean;
   onExpand?: () => void;
@@ -137,8 +139,9 @@ export function Disclosure({
           if (!open) onExpand?.();
           setOpen(!open);
         }}
-        style={[phone.row, { minHeight: 48, paddingVertical: 8 }]}
+        style={[phone.row, { minHeight: 48, paddingVertical: 8 }, icon && { minHeight: 54, gap: 12 }]}
       >
+        {icon ? <NavIcon name={icon} size={20} color={C.green} /> : null}
         <Text style={[phone.label, phone.grow]}>{title}</Text>
         {/* Mint summary and chevron mark an open section, as on VIN reports (#1342). */}
         {summary ? <Text style={[phone.meta, { maxWidth: "46%", textAlign: "right" }, open && { color: HOME.tiles.get.light }]}>{summary}</Text> : null}

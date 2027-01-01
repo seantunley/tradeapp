@@ -5,7 +5,7 @@ import { Sheet } from "../Sheet";
 import { NavIcon } from "../NavIcon";
 import { phone as p, Disclosure } from "../Phone";
 import { C, CONTROL, HOME } from "../tokens";
-import { Btn, Chip, Chips, Field, Toggle } from "../ui";
+import { Btn, Chip, Chips, Toggle } from "../ui";
 import {
   BAND_LABELS,
   BODY_TYPES,
@@ -16,6 +16,7 @@ import {
   matches,
   type Filters,
 } from "./filters";
+import { SaveSearch } from "./SavedSearches";
 import type { Give } from "./useGiveCover";
 
 const change = <T,>(values: T[], value: T) =>
@@ -26,13 +27,13 @@ const reportChoices = [
   ["Without", "without"],
 ] as const;
 
+/** The filters that are on. The search and the body type have their own controls above the list, which show them. */
 function labels(f: Filters) {
   const all: [string, Partial<Filters>][] = [];
-  if (f.q.trim()) all.push([f.q.trim(), { q: "" }]);
   if (f.reports)
     all.push([f.reports === "with" ? "With Trust Report" : "Without Trust Report", { reports: null }]);
   if (f.newOnly) all.push(["New since last visit", { newOnly: false }]);
-  for (const k of ["prov", "body", "fuel", "trans", "cond"] as const) if (f[k]) all.push([f[k], { [k]: null }]);
+  for (const k of ["prov", "fuel", "trans", "cond"] as const) if (f[k]) all.push([f[k], { [k]: null }]);
   for (const m of f.make) all.push([m, { make: change(f.make, m) }]);
   for (const b of f.mil) all.push([BAND_LABELS[b] + " mileage", { mil: change(f.mil, b) }]);
   if (f.y0 != null) all.push(["From " + f.y0, { y0: null }]);
@@ -43,15 +44,16 @@ function labels(f: Filters) {
 type FilterProps = { g: Give; apply: (filters: Filters) => void };
 
 export function AppliedFilters({ g, apply }: FilterProps) {
-  if (!g.on) return null;
+  const on = labels(g.f);
+  if (!on.length) return null;
   return (
     <ScrollView
       horizontal
       showsHorizontalScrollIndicator={false}
-      style={{ flexGrow: 0 }}
+      style={{ flexGrow: 0, marginTop: 6 }}
       contentContainerStyle={{ gap: 8 }}
     >
-      {labels(g.f).map(([text, patch], i) => (
+      {on.map(([text, patch], i) => (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={"Remove " + text}
@@ -114,7 +116,7 @@ export function AppFilters({ g, apply, close }: FilterProps & { close: () => voi
           <Btn
             kind="link"
             label="Reset"
-            onPress={() => edit(NO_FILTERS)}
+            onPress={() => edit({ ...NO_FILTERS, q: f.q })}
             testID="reset-filters"
             style={{ minHeight: 48 }}
           />
@@ -132,14 +134,6 @@ export function AppFilters({ g, apply, close }: FilterProps & { close: () => voi
       }
     >
       <View style={{ gap: 10 }}>
-        <Field
-          value={f.q}
-          onChangeText={(q) => set({ q })}
-          placeholder="Make, model or reference"
-          accessibilityLabel="Search vehicles"
-          autoCorrect={false}
-          testID="filter-search"
-        />
         <Text style={p.label}>Trust Report</Text>
         <View
           accessibilityRole="radiogroup"
@@ -233,6 +227,7 @@ export function AppFilters({ g, apply, close }: FilterProps & { close: () => voi
               onPress={() => edit({ ...NO_FILTERS, ...row.filters })}
             />
           ))}
+          <SaveSearch g={g} showChips={false} label="Manage saved searches" />
         </Disclosure>
       ) : null}
     </Sheet>

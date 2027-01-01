@@ -111,37 +111,25 @@ beforeEach(() => {
 });
 
 describe("the covering dealer's car page (#621)", () => {
-  it("keeps a phone cover draft across the shared tabs and waits for Market before comparing", async () => {
+  it("keeps a phone cover draft while sections open and close, and reads Market only when it is opened", async () => {
     mockDesk = false;
     const data = detail("c1");
     await open("c1", { ...data, submission: { ...data.submission, overall_condition: "Good" } });
-    expect(screen.getByTestId("tab-recon").props.accessibilityState.selected).toBe(true);
-    const checkPanel = (key: string) => {
-      const panel = screen.getByTestId("vehicle-panel");
-      const tab = screen.getByTestId("tab-" + key);
-      expect(panel.props.role).toBe("tabpanel");
-      expect(tab.props.nativeID).toBeTruthy();
-      expect(panel.props["aria-labelledby"]).toBe(tab.props.nativeID);
-    };
-    checkPanel("recon");
-    expect(screen.getByTestId("vehicle-panel-summary")).toHaveTextContent("Good");
+    const expanded = (key: string) => screen.getByTestId("car-" + key).props.accessibilityState.expanded;
+    expect(["recon", "identity", "service", "photos", "market", "reports"].map(expanded)).toEqual([true, false, false, false, false, false]);
+    expect(screen.getByTestId("car-recon")).toHaveTextContent(/Good/);
+    expect(screen.getByTestId("car-reports")).toHaveTextContent(/1 of 1 ready/);
     await fireEvent.changeText(screen.getByTestId("cover-value"), "245000");
     await fireEvent.press(screen.getByTestId("bar-place-cover"));
     expect(screen.getByTestId("cover-value").props.value).toBe("245 000");
     expect(screen.queryByTestId("confirm-cover")).toBeNull();
-    for (const label of ["Identity & mileage", "Service & recalls"]) {
-      await fireEvent.press(screen.getByText(label));
-    }
-    await fireEvent.press(screen.getByTestId("tab-photos"));
-    checkPanel("photos");
+    for (const key of ["identity", "service", "photos"]) await fireEvent.press(screen.getByTestId("car-" + key));
     expect(mockMarket.mock.calls.some(([, enabled]) => enabled)).toBe(false);
-    await fireEvent.press(screen.getByTestId("tab-market"));
-    checkPanel("market");
+    await fireEvent.press(screen.getByTestId("car-market"));
     expect(mockMarket).toHaveBeenLastCalledWith(expect.anything(), true);
-    await fireEvent.press(screen.getByTestId("tab-reports"));
-    checkPanel("reports");
+    await fireEvent.press(screen.getByTestId("car-reports"));
+    expect(expanded("recon")).toBe(true); // opening one leaves the others as they are
     expect(screen.getByTestId("cover-value").props.value).toBe("245 000");
-    expect(screen.getByTestId("vehicle-panel-summary")).toHaveTextContent("1 of 1 ready");
     expect(screen.queryByText(/Order a/)).toBeNull();
     await fireEvent.press(screen.getByTestId("open-trust-report"));
     expect(mockPdf).toHaveLength(0);
@@ -150,13 +138,27 @@ describe("the covering dealer's car page (#621)", () => {
     expect(posts()).toHaveLength(0);
   });
 
+  it("says six facts at a glance and names what the record doesn't hold, and keeps the values and the time left above the bar", async () => {
+    mockDesk = false;
+    const data = detail("c1", { feed_until: new Date(Date.now() + 50 * 3600000).toISOString() });
+    await open("c1", { ...data, submission: { ...data.submission, colour: "Red", transmission: "Manual", overall_condition: "Good" } });
+    const facts = within(screen.getByTestId("car-facts"));
+    for (const fact of ["Mileage: 54 000 km", "Gearbox: Manual", "Fuel: Not stated", "Colour: Red", "Service history: Not stated", "Condition: Good"]) {
+      expect(facts.getByLabelText(fact)).toBeTruthy();
+    }
+    const figures = within(screen.getByTestId("car-figures"));
+    for (const text of ["TransUnion trade", "R 250 000", "Retail", "R 290 000", "Time left"]) expect(figures.getByText(text)).toBeTruthy();
+    expect(figures.getByText(/^(2d 1h|2d 2h|2d)$/)).toBeTruthy();
+    expect(within(screen.getByTestId("cover-car")).getByText("2021 VW Polo")).toBeTruthy();
+  });
+
   it("opens a legacy side photo from Photos in the correct enlarged slot, even with missing photos", async () => {
     mockDesk = false;
     const data = detail("c1");
     await open("c1", { ...data, submission: { ...data.submission, unseen: true, photos: { front: "front.jpg", side_left: "side.jpg" } } });
     expect(screen.getByTestId("subject-to-view")).toBeTruthy();
-    await fireEvent.press(screen.getByTestId("tab-photos"));
-    expect(screen.getByTestId("vehicle-panel-summary")).toHaveTextContent("2 photos");
+    expect(screen.getByTestId("car-photos")).toHaveTextContent(/2 photos/);
+    await fireEvent.press(screen.getByTestId("car-photos"));
     expect(screen.queryByText("Recon photos")).toBeNull();
     await fireEvent.press(screen.getByLabelText("Photo: Passenger Side"));
     expect(screen.getByTestId("give-photos-sheet")).toHaveTextContent(/2 of 2 · Passenger Side/);
@@ -170,9 +172,9 @@ describe("the covering dealer's car page (#621)", () => {
       reconditioning_items: [{ category: "Dent", photos: ["first.jpg", "second.jpg"], photo: "first.jpg" },
         { label: "Rim", photo: "rim.jpg" }] } });
     expect(screen.queryByText("Recon photos")).toBeNull();
-    await fireEvent.press(screen.getByTestId("tab-photos"));
+    expect(screen.getByTestId("car-photos")).toHaveTextContent(/4 photos/);
+    await fireEvent.press(screen.getByTestId("car-photos"));
     expect(screen.getByText("Recon photos")).toBeTruthy();
-    expect(screen.getByTestId("vehicle-panel-summary")).toHaveTextContent("4 photos");
     await fireEvent.press(screen.getByLabelText("Photo: Recon · Dent 2"));
     const viewer = screen.getByTestId("give-photos-sheet");
     expect(viewer).toHaveTextContent(/3 of 4 · Recon · Dent 2$/);
@@ -267,7 +269,7 @@ describe("the covering dealer's car page (#621)", () => {
     mockMarket.mockReturnValue([{ site: "webuycars", label: "WeBuyCars", count: null, price: null }] as never);
     const data = detail("c1");
     await open("c1", { ...data, submission: { ...data.submission, derivative_name: "1.0 TSI", year: 2021 } });
-    if (!desk) await fireEvent.press(screen.getByTestId("tab-market"));
+    if (!desk) await fireEvent.press(screen.getByTestId("car-market"));
     await fireEvent.press(screen.getByTestId("market-webuycars"));
     const listings = Array.from({ length: 12 }, (_, i) => ({ year: 2021, variant: `1.0 TSI ${i}`, price: 200000 + i * 5000, mileage_km: 100000 - i * 8000,
       url: `https://www.webuycars.co.za/buy-a-car/${i}`, match: "exact", exact: true }));

@@ -6,6 +6,19 @@ The 51 original setting names are reconciled in the current deployment reference
 
 [Current architecture, verification and recovery](../modules/aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
 
+## Optional AutoTrader development route (#1672)
+
+[Route installation and rollback](../modules/aws-development.md#autotrader-development-route) apply only to the AWS market link and the isolated Railway service. Neither setting belongs in the API, database, application worker or a shared Railway environment.
+
+| Where | Value | Handling |
+| --- | --- | --- |
+| Railway service | `AT_RELAY_SERVER_PEM_B64` | Secret. Base64 of the dedicated server certificate and private key. Inject only at runtime. |
+| Railway service | `AT_RELAY_CLIENT_CERT_B64` | Public client certificate encoded as base64. Protect write access to this trust anchor. |
+| AWS market link | `/run/at/client.pem` | Secret. Certificate with the private key generated on AWS. Mount read-only for the link user. |
+| AWS market link | `/run/at/server.crt` | Public relay certificate. Check the fingerprint independently before trusting a replacement. |
+
+The Railway proxy address is deployment input to the renderer. The original AWS configuration remains the default. Never place either private key in a startup command, image, CI output, repository or incident log.
+
 ## Earlier reference and implementation details
 
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).

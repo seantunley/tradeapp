@@ -6,6 +6,10 @@ The Cape Town application host and private gateway remain a shared failure domai
 
 [Current architecture, verification and recovery](../modules/aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
 
+## Development monitor escalation (#1672)
+
+The [uptime workflow](../../.github/workflows/uptime.yml) treats `renew` as a maintenance warning when live services and recovery checks pass. After three unsuccessful probes it identifies certificate renewal in the existing outage issue. Any simultaneous service or recovery failure changes the liveness header to `attention` and triggers a new issue update. The return to renewal alone is also a change. Identical reports remain quiet. Only a healthy development signal and successful checks on the other configured URLs close the incident. The HTTP liveness status stays independent of overdue maintenance.
+
 ## Earlier reference and implementation details
 
 **Added in revision 2** (review of PR #39, issue #40, HA-R8). These are **definitions and targets, not commitments**.

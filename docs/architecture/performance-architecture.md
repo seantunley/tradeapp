@@ -131,9 +131,9 @@ An isolated fixture with 100 cars and 1,000 active offers reduced the count resu
 
 In an isolated two-photo simulation with 128 KiB per image, 424 ms per load and 600 ms of viewing before Next, the remaining simulated network wait went from 424 ms to zero. Both paths used 256 KiB after Next. Stopping on the first photo used 128 KiB before and up to 256 KiB after. Device timing and actual image sizes vary.
 
-## One car ahead on the phone feed (#1237)
+## One car ahead on the phone's car page (#1237)
 
-The phone feed moves the next thumbnail decode and summary render earlier. Preparation makes no request and holds at most one additional preview. Its image must be an existing inline JPEG, PNG or WebP string no larger than 512 KiB. The preview needs device memory for the decoded image. Closing, losing focus or switching dealers discards the detail layer. The full detail request still starts on selection so fresh permissions determine actions and pricing.
+The car page decodes the next car's thumbnail before Next is pressed. Since #1673 it draws that photo and no words. Preparation makes no request and holds at most one additional preview. Its image must be an existing inline JPEG, PNG or WebP string no larger than 512 KiB. The preview needs device memory for the decoded image. Closing, losing focus or switching dealers discards the detail layer. The full detail request still starts on selection so fresh permissions determine actions and pricing.
 
 In a local React Native test renderer with phone web selected, two warmups and 11 measured openings per revision, the median initial open went from 21.26 to 28.60 ms. The median Next render went from 10.47 to 8.79 ms. The destination reused an already loaded image in 11 of 11 trials, previously zero. Both used one 65,874-byte synthetic detail response after the tap and zero detail bytes before it. These are component timings with simulated loads. They exclude device image decoding, network time and painting.
 

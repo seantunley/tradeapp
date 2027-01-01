@@ -7,7 +7,7 @@
 
 ## Give Cover vehicle details (#1454)
 
-Opening a vehicle in [the phone feed](../../mobile/src/redesign/give/GiveMobile.tsx) belongs to one sign-in generation, acting dealership and preference scope. Changing the scope discards the editor and cancels the detail request. The [server](../../backend/routes/cover.py) rejects stock within the caller's dealership scope and selects only an offer bound to that caller and vehicle. A list revision grants no rights across dealerships.
+Opening a vehicle in [the phone's list](../../mobile/src/redesign/give/GiveMobile.tsx) belongs to one sign-in generation, acting dealership and preference scope. Changing the scope discards the editor and cancels the detail request. The [server](../../backend/routes/cover.py) rejects stock within the caller's dealership scope and selects only an offer bound to that caller and vehicle. A list revision grants no rights across dealerships.
 
 ## Dealer repair research (#1414)
 

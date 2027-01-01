@@ -55,6 +55,10 @@ async def public_covers_last_30_days(current: dict = Depends(get_current_user)):
                                               nullif(doc #> '{{admin_pricing,offer_to_dealer_zar}}', 'null')) END AS amount
                       FROM (SELECT doc || '{{}}'::jsonb AS doc FROM {cars._light_tbl}
                              WHERE (doc->>'priced_at') COLLATE "C" >= $1 AND (doc->>'priced_at') COLLATE "C" < $2
+                               -- Numeric JSON becomes text under ->> and can sort into a year-crossing range.
+                               AND jsonb_typeof(doc->'priced_at') = 'string'
+                               AND (doc->>'priced_at') ~ '^[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}T[0-9]{{2}}:[0-9]{{2}}:[0-9]{{2}}'
+                               AND pg_input_is_valid(doc->>'priced_at', 'timestamptz')
                             OFFSET 0) cars
                      WHERE doc->>'status' = 'priced' AND doc->'retracted' IS DISTINCT FROM 'true'::jsonb) amounts""",
             cutoff_iso, today.isoformat())
