@@ -44,6 +44,16 @@ describe("queued market searches", () => {
   });
   afterEach(() => { jest.useRealTimers(); });
 
+  test("historical prices stay out of the live summary", async () => {
+    mockApiFetch.mockResolvedValueOnce({ status: "unavailable", search_url: link,
+      history: [{ year: 2019, variant: "1.8 Prestige", price: 206900, mileage_km: 83115, match: "exact",
+        last_seen: Date.now() / 1000 - 3600, url: "https://www.autotrader.co.za/car-for-sale/toyota/corolla/123" }] });
+    await render(<LiveListingsResults site="autotrader" {...props} submissionId="saved" />);
+    expect(screen.getByTestId("autotrader-history")).toBeTruthy();
+    expect(screen.getByText(/Last seen .* SAST/)).toBeTruthy();
+    expect(screen.queryByTestId("live-listings-summary")).toBeNull();
+  });
+
   test("a partial search keeps the summary and explains its coverage", async () => {
     mockApiFetch.mockResolvedValueOnce({ ...OK, partial_pages: true, total_on_site: 68, search_url: link });
     await render(<LiveListingsResults site="autotrader" {...props} submissionId="partial" />);
