@@ -711,6 +711,10 @@ The console opens inside the cockpit's menu and header through [CockpitFrame](..
 | 2026-12-17 | 3.40 | Resend removed: emails sent at once go through the cockpit's email provider (#1297). Only this change was checked. |
 
 
+## Paid market search reporting (#1677)
+
+The [standalone market worker](../../backend/services/market_queue.py) installs the shared HTTP counter and drains pending records on shutdown. The [owner cost dashboard](../modules/running-costs.md#paid-supplier-calls-1465) lists Market searches by answered and failed actor starts. A dataset read or automatic tile check adds no chargeable start. Enter a representative rand cost per answered call for an estimate and reconcile variable result charges against the provider statement. The SAST daily limit is enforced before the outbound start, independently of the monthly dashboard.
+
 ## Private cost dashboard · #1169
 
 The owner sees **Running costs** alongside the NOC shortcuts. [CostsHost](../../mobile/src/features/operations/costs/CostsHost.tsx) reads a private snapshot every five minutes while open. The normal wall poll pauses. Review missing sources, check a service window and compare the current AI mix with production API prices. The owner can change forecast assumptions and export a CSV on web. Returning restores the prior Operations view. Billing NOC continues to track customer invoicing separately. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

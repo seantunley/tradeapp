@@ -1,3 +1,4 @@
+docs/architecture/operations-control-centre.md	| 2027-01-01 | {version} | Explain paid starts on the owner dashboard and separate daily caps (#1677). |
 docs/modules/aws-development.md	| 2027-01-01 | {version} | Add the fixed outbound hostname and worker rollout checks (#1677). |
 docs/modules/capacity.md	| 2027-01-01 | {version} | Describe intent checks, scheduling exclusions and the development spending limit (#1677). |
 docs/modules/running-costs.md	| 2027-01-01 | {version} | Count paid market starts independently of dataset reads (#1677). |
