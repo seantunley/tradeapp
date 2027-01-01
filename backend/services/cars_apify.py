@@ -53,7 +53,9 @@ async def _request(token, *, payload=None, dataset=None, budget=0, retry_read=Tr
 
     if payload is not None:
         method, url, expected = "POST", f"{_API}/actors/{_ACTOR}/runs", 201
-        params = {"build": _BUILD, "timeout": 16, "waitForFinish": 18, "maxTotalChargeUsd": "0.20",
+        # The actor reserves time for shutdown. A 16s runtime made it stop before checking
+        # any cars. Bound our wait separately, within the existing Market worker deadline.
+        params = {"build": _BUILD, "timeout": 60, "waitForFinish": 18, "maxTotalChargeUsd": "0.20",
                   "restartOnError": "false", "forcePermissionLevel": "LIMITED_PERMISSIONS"}
     else:
         if not isinstance(dataset, str) or not re.fullmatch(r"[a-zA-Z0-9]{17}", dataset):
@@ -145,6 +147,11 @@ async def listings(make, model, c):
     items = await _request(token, dataset=run.get("defaultDatasetId"))
     if not isinstance(items, list) or len(items) > _LIMIT:
         raise net.SiteUnavailable("Invalid market results")
+    if items == [{}]:
+        # The field projection strips provider error messages. Never treat an empty
+        # projected record as a confirmed search with zero results.
+        _log.warning("market_apify dataset=empty_record")
+        raise net.SiteUnavailable("Missing market listing fields")
     delivered = re.search(r"\b([0-9]{1,6}) vehicles? delivered\b", str(run.get("statusMessage", "")), re.I)
     if (not items and not delivered) or (delivered and int(delivered[1]) != len(items)):
         raise net.SiteUnavailable("Unconfirmed market result count")

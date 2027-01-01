@@ -405,7 +405,9 @@ The cost grows with the photos of the one car on screen, never with the number o
 
 One full own-year sample containing an exact advert now costs one start on a cold cache. The results sheet waits for paid refreshes and follows the existing pending poll schedule. When it closes, only the matching visible tile rereads the shared result. A daily refusal expires no later than SAST midnight, even when the normal two-minute failure cache would last longer.
 
-A Cars.co.za tile reads the existing queue or snapshot without starting a paid job. The optional paid route can request the car year, nearby years and the production range once each for a dealer action. A hit reuses the public rows and recomputes private matching. Each cache miss allows up to ten newest listings and USD 0.20 in actor charges. One transient failure reading the completed result may use a second free GET under the same 25-second deadline. The API never polls Apify directly. The worker keeps existing concurrency limits and batches the cost counts outside the request.
+A Cars.co.za tile reads the existing queue or snapshot without starting a paid job. The optional paid route can request the car year, nearby years and the production range once each for a dealer action. A hit reuses the public rows and recomputes private matching. Each cache miss allows up to ten newest listings and USD 0.20 in actor charges.
+
+The actor has 60 seconds to run, including its shutdown allowance. The worker waits up to 18 seconds for completion within the existing 25-second search deadline. A late run can still incur charges. The worker never repeats a paid start and accepts only a completed run with usable results or a confirmed empty search. A single empty record after field filtering logs `market_apify dataset=empty_record` without any provider text. One transient failure reading the completed result may use a second free GET. The API never polls Apify directly. The worker keeps existing concurrency limits and batches the cost counts outside the request.
 
 ## Revision history
 
