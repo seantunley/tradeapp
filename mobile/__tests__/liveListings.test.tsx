@@ -44,6 +44,15 @@ describe("queued market searches", () => {
   });
   afterEach(() => { jest.useRealTimers(); });
 
+  test("a partial search keeps the summary and explains its coverage", async () => {
+    mockApiFetch.mockResolvedValueOnce({ ...OK, partial_pages: true, total_on_site: 68, search_url: link });
+    await render(<LiveListingsResults site="autotrader" {...props} submissionId="partial" />);
+    expect(screen.getByTestId("market-partial-pages")).toBeTruthy();
+    expect(screen.getByTestId("live-listings-summary")).toBeTruthy();
+    expect(screen.queryByTestId("live-listings-retry")).toBeNull();
+    expect(mockApiFetch).toHaveBeenCalledTimes(1);
+  });
+
   test("a pending search offers the validated link, then shows results without a second admission", async () => {
     mockApiFetch.mockResolvedValueOnce(queued).mockResolvedValueOnce({ ...OK, search_url: link });
     const browser = require("expo-web-browser");
