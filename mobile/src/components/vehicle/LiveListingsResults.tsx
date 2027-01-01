@@ -10,6 +10,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { authGeneration } from "@/src/context/authGeneration";
 import { readLiveListings } from "@/src/features/vehicle/readLiveListings";
+import { carsPhoneSearch, offerCarsPhoneSearch } from "@/src/features/vehicle/carsPhoneSearch";
 import { formatZAR } from "@/src/utils/format";
 import { spacing, radius } from "@/src/theme";
 import { SITE_META, SITE_SEARCH, safeListingPhoto, safeListingUrl, siteNames, type ListingsSite } from "@/src/features/vehicle/liveListingsNames";
@@ -45,7 +46,7 @@ export type Summary = {
   colours: { colour: string; count: number }[];
 };
 type Result = {
-  status: "ok" | "unavailable" | "disabled"; site: string; search_url: string; message?: string;
+  status: "ok" | "unavailable" | "disabled"; site: string; search_url: string; message?: string; reason?: string;
   total_on_site?: number; summary?: Summary; derivative_summary?: Summary; listings?: Listing[];
   criteria?: { fuel?: string | null; transmission?: string | null; year_from: number; year_to: number; rating?: number };
   /** This car's own trim and generation, read the same way as each advert's. */
@@ -286,12 +287,12 @@ export function LiveListingsResults({
       details={l.advert ?? details.of(l.url)} load={details.load} onRetry={details.retry} onRead={() => setReading({ open: true, l })} />
   );
 
-  const header = (sub: string) => (
+  const header = (sub: string, phone?: { yearLabel: string; model: string }) => (
     <View style={styles.header}>
       <RNImage source={meta.logo} style={styles.headerLogo} resizeMode="contain" accessibilityIgnoresInvertColors />
       <View style={{ flex: 1 }}>
         <Text style={styles.heading} numberOfLines={1}>
-          {r?.criteria ? yearSpan({ from: r.criteria.year_from, to: r.criteria.year_to }) : years} {names?.make} {names?.model}
+          {phone?.yearLabel ?? (r?.criteria ? yearSpan({ from: r.criteria.year_from, to: r.criteria.year_to }) : years)} {names?.make} {phone?.model ?? names?.model}
         </Text>
         <Text style={styles.sub}>{sub}</Text>
       </View>
@@ -317,14 +318,32 @@ export function LiveListingsResults({
     );
   }
   if (current.error || !r || r.status !== "ok" || !Array.isArray(r.listings)) {
+    // An authorised response is required. Never load another origin after an API error,
+    // on a disabled site or while a queued result is still on its way.
+    const phone = names && Platform.OS === "web" && typeof window !== "undefined" &&
+      offerCarsPhoneSearch(site, r, !!wide, window.navigator.userAgent, !!window.matchMedia?.("(pointer: coarse)").matches)
+      ? carsPhoneSearch(names, carYear, year, toYear, transmission, derivative) : null;
+    const retry = r?.status === "disabled" ? null : (
+      <Text testID="live-listings-retry" accessibilityRole="button" style={[styles.note, { color: colors.primary, fontWeight: "600" }]}
+        onPress={() => { setLoaded(null); setAttempt((n) => n + 1); }}>
+        Try again
+      </Text>
+    );
+    if (phone) {
+      return (
+        <View style={styles.block} testID="cars-phone-search">
+          {header([meta.label, phone.gear].filter(Boolean).join(" · "), phone)}
+          <ViewOnSite url={phone.url} site={site} styles={styles} colors={colors} />
+          <CarsPhonePage key={key} url={phone.url} styles={styles} />
+          {retry}
+        </View>
+      );
+    }
     return (
       <View style={styles.block} testID="live-listings-unavailable">
         {header(meta.label)}
         <Text style={styles.note}>{current.error || r?.message || "We couldn’t load these listings."}</Text>
-        {r?.status === "disabled" ? null : <Text testID="live-listings-retry" accessibilityRole="button" style={[styles.note, { color: colors.primary, fontWeight: "600" }]}
-          onPress={() => { setLoaded(null); setAttempt((n) => n + 1); }}>
-          Try again
-        </Text>}
+        {retry}
         <SiteLink url={siteUrl} site={site} styles={styles} colors={colors} />
       </View>
     );
@@ -566,6 +585,36 @@ function ViewOnSite({ url, site, styles, colors }: { url: string; site: Listings
       <Text style={styles.viewOnSiteTxt}>View on {SITE_META[site].label}</Text>
       <Ionicons name="open-outline" size={15} color={colors.text} />
     </TouchableOpacity>
+  );
+}
+
+/** Display only. The host opts in after provider approval. A frame load event can also
+ * mean a blocked document. Keep the direct link above the frame in every state. */
+function CarsPhonePage({ url, styles }: { url: string; styles: Styles }) {
+  const allowed = typeof document !== "undefined" &&
+    document.head.querySelector('meta[name="tradeapp-cars-frame"]')?.getAttribute("content") === "https://www.cars.co.za";
+  const [blocked, setBlocked] = useState(false);
+  useEffect(() => {
+    if (!allowed) return;
+    const denied = (event: SecurityPolicyViolationEvent) => {
+      if (event.disposition === "enforce" && event.effectiveDirective === "frame-src" &&
+          /^https:\/\/www\.cars\.co\.za(?:\/|$)/.test(event.blockedURI)) setBlocked(true);
+    };
+    document.addEventListener("securitypolicyviolation", denied);
+    return () => document.removeEventListener("securitypolicyviolation", denied);
+  }, [allowed]);
+  if (!allowed || blocked) {
+    return <Text style={styles.note}>Open the filtered search above to see adverts for this vehicle.</Text>;
+  }
+  return (
+    <View style={{ gap: 8 }}>
+      <Text style={styles.note}>If the page stays blank, tap View on Cars.co.za above.</Text>
+      <iframe title="Cars.co.za vehicle search" data-testid="cars-phone-page"
+        src={url} sandbox="allow-forms allow-same-origin allow-scripts" referrerPolicy="no-referrer"
+        allow="camera 'none'; microphone 'none'; geolocation 'none'; payment 'none'"
+        onError={() => setBlocked(true)}
+        style={{ width: "100%", height: "clamp(300px, 52dvh, 600px)", border: 0, borderRadius: 12, backgroundColor: "#fff" }} />
+    </View>
   );
 }
 
