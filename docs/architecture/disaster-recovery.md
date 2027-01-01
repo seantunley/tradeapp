@@ -6,6 +6,10 @@ The source of truth for development writes is Cape Town. The daily job keeps enc
 
 [Current architecture, verification and recovery](../modules/aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
 
+## Development recovery during a renewal window (#1672)
+
+On the Cape Town host, a renewal warning can remain open during a later backup or worker failure. The [development monitor](../../backend/core/aws_development.py) gives recovery failures precedence. If an issue changes from certificate renewal to a development check failure, inspect the private backup, restore and worker evidence first. Recover the affected service and verify fresh readback. A return to `renew` means the service checks have recovered but the operator still needs to check the two pinned identities. Follow the [rotation and rollback procedure](../modules/aws-development.md#deployment-and-rollback) and wait for a fresh observer report before confirming full recovery. Keep identities out of issues and logs.
+
 ## Earlier reference and implementation details
 
 ## Give Cover vehicle details (#1454)

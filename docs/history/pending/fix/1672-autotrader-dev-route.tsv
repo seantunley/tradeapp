@@ -1,3 +1,5 @@
+docs/architecture/disaster-recovery.md	| 2027-01-01 | {version} | Describe recovery while a certificate warning is open (#1672). |
+docs/architecture/ha-slo-and-operations.md	| 2027-01-01 | {version} | Explain how distinct renewal and outage notifications escalate (#1672). |
 docs/architecture/operations-control-centre.md	| 2027-01-01 | {version} | Explain certificate-only warnings and changes during an open outage (#1672). |
 docs/architecture/api-architecture.md	| 2027-01-01 | {version} | Distinguish a renewal warning from an outage in development liveness (#1672). |
 docs/architecture/deployment-and-release.md	| 2027-01-01 | {version} | Add the observer and API renewal rollout and rollback checks (#1672). |
