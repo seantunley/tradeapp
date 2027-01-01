@@ -754,3 +754,7 @@ Legacy ownership holds retain their 30-minute ceiling. New holds use the service
 ## AutoTrader page limit (#1669)
 
 `AUTOTRADER_FIRST_PAGE_ONLY` is an optional non-secret switch on the market worker, or the API when it performs local searches. Only `1` limits AutoTrader to the first page of each search. Leave it unset for up to three pages. Restart the affected process after changing it. Existing cache entries expire normally. Check coverage and provider warnings before restoring the larger limit. The live listings kill switch and provider pauses still take precedence.
+
+## AutoTrader history during an outage (#1669)
+
+The optional historical panel uses the existing LIVE_LISTINGS_ENABLED and MARKET_LISTINGS_STORE controls. It requires an authorised submission and an unavailable AutoTrader result. The fixed 72-hour display window does not extend live snapshot freshness or change retention. AUTOTRADER_FIRST_PAGE_ONLY controls outbound pagination independently.
