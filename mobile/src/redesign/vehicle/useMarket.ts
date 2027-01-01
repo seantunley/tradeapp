@@ -1,7 +1,7 @@
 /** Live listings for the Market tab: one summary per site (price and count), from the existing /api/live-listings. */
 import { useEffect, useState } from "react";
 
-import { readLiveListings } from "@/src/features/vehicle/readLiveListings";
+import { onCarsSearchClosed, readLiveListings } from "@/src/features/vehicle/readLiveListings";
 import { useListingRatingVersion } from "@/src/features/vehicle/listingRating";
 import { authGeneration } from "@/src/context/authGeneration";
 import { applyFilters, defaultFilters, otherYears, summarise, yearSpan } from "@/src/components/vehicle/LiveListingsResults";
@@ -100,14 +100,18 @@ export function useMarket(sub: any, enabled: boolean): SiteSummary[] {
     const unavailable = (site: string) => {
       if (!signal.aborted) put(site, { price: null, count: null, unstated: null, close: null, similar: null, other: null, year: null });
     };
-    for (const { site } of SITES) {
+    let carsVersion = 0;
+    const read = (site: ListingsSite) => {
+      const version = site === "carscoza" ? ++carsVersion : 0;
+      const superseded = () => site === "carscoza" && version !== carsVersion;
       const qs = query(sub, site);
-      if (!qs) { unavailable(site); continue; }
+      if (!qs) { unavailable(site); return; }
       const carYear = sub?.year_of_production ?? sub?.year ?? null;
       const compact = Number.isInteger(Number(carYear)) && Number(carYear) > 0 ? `&card_year=${Number(carYear)}` : "";
-      readCard(`/api/live-listings?${qs}&card=1${compact}`, key, generation, signal)
+      const flightKey = version > 1 ? `${key}:cars:${version}` : key;
+      readCard(`/api/live-listings?${qs}&card=1${compact}`, flightKey, generation, signal)
         .then((r: any) => {
-          if (signal.aborted || generation !== authGeneration()) return;
+          if (signal.aborted || generation !== authGeneration() || superseded()) return;
           const age = r?.older_observation && Number.isFinite(r.fetched_at)
             ? { savedAt: sastLocaleString(r.fetched_at * 1000, "en-ZA", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) } : {};
           if (r?.status === "ok" && r.figures?.year === Number(carYear) && compact) {
@@ -131,9 +135,13 @@ export function useMarket(sub: any, enabled: boolean): SiteSummary[] {
           const other = all ? otherYears(all, carYear) : null;
           put(site, { ...age, price: s?.price?.median ?? null, count: s ? s.count : null, unstated, close, similar, other, year: carYear });
         })
-        .catch(() => unavailable(site));
-    }
-    return () => controller.abort();
+        .catch(() => { if (!superseded()) unavailable(site); });
+    };
+    for (const { site } of SITES) read(site);
+    const unsubscribe = onCarsSearchClosed((id, session) => {
+      if (session === generation && id === String(sub.id)) read("carscoza");
+    });
+    return () => { unsubscribe(); controller.abort(); };
     // The key covers all query inputs, and mm_code, which the server reads the drive from.
     // A new object with the same fields must not restart the searches.
     // eslint-disable-next-line react-hooks/exhaustive-deps

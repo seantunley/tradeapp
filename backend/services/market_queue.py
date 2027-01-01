@@ -128,7 +128,9 @@ if redis.call('GET',KEYS[1]) ~= 'R'..ARGV[1] then return 0 end
 redis.call('ZREM',KEYS[2],ARGV[1])
 redis.call('ZREM',KEYS[3],ARGV[2])
 redis.call('ZREM',KEYS[4],ARGV[3])
-redis.call('SET',KEYS[1],ARGV[4],'PX',ARGV[5])
+local ttl = tonumber(ARGV[5])
+if ARGV[4] == 'L' then ttl = math.min(ttl, 86400000 - ((now + 7200000) % 86400000)) end
+redis.call('SET',KEYS[1],ARGV[4],'PX',ttl)
 return 1
 """
 _HOP = _CLOCK + """
@@ -236,6 +238,8 @@ async def adverts(paths, user_id, dealership_id, *, poll=False):
 
 
 def _answer(state, source):
+    if state == "L" and source == "carscoza":
+        return "daily_limit", None
     if state and state[0] in ("Q", "R"):
         return "pending", None
     if state and state.startswith("D") and len(state) <= MAX_RESULT + 1:
@@ -374,6 +378,8 @@ async def process_one(site):
             if len(body) > MAX_RESULT:
                 raise ValueError("Oversized market result")
             result, ttl = "D" + body, ll.CACHE_TTL_S
+    except net.DailyLimit:
+        result = "L"  # The reservation script elects one worker to log this once per SAST day.
     except Exception as exc:
         # No provider text, URLs, job payload or request metadata in the log or failed result.
         logger.warning("Market worker could not complete a search (%s)", type(exc).__name__)

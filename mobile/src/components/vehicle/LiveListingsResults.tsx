@@ -9,7 +9,7 @@ import * as WebBrowser from "expo-web-browser";
 import { Ionicons } from "@expo/vector-icons";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { authGeneration } from "@/src/context/authGeneration";
-import { readLiveListings } from "@/src/features/vehicle/readLiveListings";
+import { carsSearchClosed, readLiveListings } from "@/src/features/vehicle/readLiveListings";
 import { formatZAR } from "@/src/utils/format";
 import { spacing, radius } from "@/src/theme";
 import { SITE_META, SITE_SEARCH, safeListingPhoto, safeListingUrl, siteNames, type ListingsSite } from "@/src/features/vehicle/liveListingsNames";
@@ -46,6 +46,7 @@ export type Summary = {
 };
 type Result = {
   status: "ok" | "unavailable" | "disabled"; site: string; search_url: string; message?: string;
+  reason?: string;
   total_on_site?: number | null; summary?: Summary; derivative_summary?: Summary; listings?: Listing[];
   criteria?: { fuel?: string | null; transmission?: string | null; year_from: number; year_to: number; rating?: number };
   /** This car's own trim and generation, read the same way as each advert's. */
@@ -240,18 +241,25 @@ export function LiveListingsResults({
     // The car's own year is searched first (#1483), and with few adverts the years beside it too (#1603).
     if (Number.isInteger(Number(carYear)) && Number(carYear) > 0) qs.set("car_year", String(Number(carYear)));
     let link: string | undefined;
+    let refreshCard = false;
     readLiveListings<Result>(`/api/live-listings?${qs}`, controller, generation, (part: Result) => {
+      refreshCard = true;
       link = safeListingUrl(part.search_url, site) || SITE_SEARCH[site];
       // The car's own year may be here already, with the years beside it still to come.
       if (isCurrent()) setLoaded((was) => Array.isArray(part.listings) ? { key, result: { ...part, status: "ok" }, more: true, link }
         : was?.key === key && was.more ? was : { key, pending: true, link });
     }).then(result => {
+      if (result?.status === "ok") refreshCard = true;
       // Adverts already on screen stay, whatever the last answer is: only the other years are missing.
       if (isCurrent()) setLoaded((was) => result?.status !== "ok" && was?.key === key && was.more ? { ...was, more: false } : { key, result, link });
     }).catch((e: Error) => {
       if (isCurrent()) setLoaded((was) => was?.key === key && was.more ? { ...was, more: false } : { key, link, error: e?.message || "Could not load listings" });
     });
-    return () => { live = false; controller.abort(); };
+    return () => {
+      live = false;
+      controller.abort();
+      if (site === "carscoza" && submissionId && refreshCard) carsSearchClosed(submissionId, generation);
+    };
     // names/derivative are folded into `key`
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, attempt, generation]);
@@ -322,7 +330,7 @@ export function LiveListingsResults({
       <View style={styles.block} testID="live-listings-unavailable">
         {header(meta.label)}
         <Text style={styles.note}>{current.error || r?.message || "We couldn’t load these listings."}</Text>
-        {r?.status === "disabled" ? null : <Text testID="live-listings-retry" accessibilityRole="button" style={[styles.note, { color: colors.primary, fontWeight: "600" }]}
+        {r?.status === "disabled" || r?.reason === "daily_limit" ? null : <Text testID="live-listings-retry" accessibilityRole="button" style={[styles.note, { color: colors.primary, fontWeight: "600" }]}
           onPress={() => { setLoaded(null); setAttempt((n) => n + 1); }}>
           Try again
         </Text>}
@@ -342,6 +350,7 @@ export function LiveListingsResults({
 
   return (
     <View style={styles.block} testID="live-listings-results">
+      {r.reason === "daily_limit" && <Text style={styles.note}>{r.message}</Text>}
       {r.older_observation && <Text style={styles.note} testID="market-observation-age">
         Saved prices from {asAt(r.fetched_at)} SAST. Availability and asking prices may have changed.
       </Text>}

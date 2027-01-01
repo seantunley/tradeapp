@@ -403,6 +403,8 @@ The cost grows with the photos of the one car on screen, never with the number o
 
 ## Dealer-initiated market searches (#1677)
 
+One full own-year sample containing an exact advert now costs one start on a cold cache. The results sheet waits for paid refreshes and follows the existing pending poll schedule. When it closes, only the matching visible tile rereads the shared result. A daily refusal expires no later than SAST midnight, even when the normal two-minute failure cache would last longer.
+
 A Cars.co.za tile reads the existing queue or snapshot without starting a paid job. The optional paid route can request the car year, nearby years and the production range once each for a dealer action. A hit reuses the public rows and recomputes private matching. Each cache miss allows up to ten newest listings and USD 0.20 in actor charges. One transient failure reading the completed result may use a second free GET under the same 25-second deadline. The API never polls Apify directly. The worker keeps existing concurrency limits and batches the cost counts outside the request.
 
 ## Revision history

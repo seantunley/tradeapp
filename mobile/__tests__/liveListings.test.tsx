@@ -145,6 +145,15 @@ describe("queued market searches", () => {
 });
 
 describe("live listings results", () => {
+  test("daily limits keep the Cars.co.za link without a retry before midnight", async () => {
+    mockApiFetch.mockResolvedValue({ status: "unavailable", reason: "daily_limit",
+      message: "Try after midnight SAST.", search_url: OK.search_url });
+    await render(<LiveListingsResults site="carscoza" {...props} />);
+    expect(await screen.findByText("Try after midnight SAST.")).toBeTruthy();
+    expect(screen.getByTestId("live-listings-open-site")).toBeTruthy();
+    expect(screen.queryByTestId("live-listings-retry")).toBeNull();
+  });
+
   test("all sites recognise split Sport badges", () => {
     const { siteNames } = require("@/src/features/vehicle/liveListingsNames");
     for (const site of ["carscoza", "webuycars", "autotrader"]) {
@@ -641,6 +650,24 @@ describe("market tab figures (useMarket, #377)", () => {
     const second = await renderHook(() => useMarket(SUB, true));
     await waitFor(() => expect(second.result.current[0].count).toBe(2));
     expect(mockApiFetch).toHaveBeenCalledTimes(6);
+  });
+
+  test("closing the sheet refreshes only the matching Cars.co.za tile without starting another search", async () => {
+    mockApiFetch.mockResolvedValue({ status: "unavailable" });
+    const hook = await renderHook(() => useMarket(SUB, true));
+    await waitFor(() => expect(hook.result.current.every((s: any) => !s.loading)).toBe(true));
+    expect(mockApiFetch).toHaveBeenCalledTimes(3);
+    mockApiFetch.mockResolvedValueOnce(OK);
+    const sheet = await render(<LiveListingsResults site="carscoza" {...props} submissionId={SUB.id} />);
+    expect(await sheet.findByTestId("live-listings-summary")).toBeTruthy();
+    mockApiFetch.mockResolvedValue({ status: "ok", figures: { year: 2021, price: 199000, count: 1 } });
+    await sheet.unmount();
+    await waitFor(() => expect(hook.result.current.find((s: any) => s.site === "carscoza")?.price).toBe(199000));
+    expect(mockApiFetch).toHaveBeenCalledTimes(5);
+    const last = mockApiFetch.mock.calls[4][0];
+    expect(last).toContain("source=carscoza");
+    expect(last).toContain("card=1");
+    expect(last).not.toContain("dealer_search");
   });
 
   test("overlapping tiles share status reads and a pending tile is never reported as zero", async () => {

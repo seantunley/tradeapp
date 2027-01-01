@@ -73,6 +73,10 @@ class Busy(Exception):
     """A budget is used up: try again shortly (the app shows the link to the site meanwhile)."""
 
 
+class DailyLimit(Busy):
+    """No more paid searches before the next SAST day."""
+
+
 def client() -> httpx.AsyncClient:
     global _http
     if _http is None:

@@ -317,6 +317,8 @@ The differences in time are within the spread between runs. Part of the extra bu
 
 ## Dealer-initiated Cars.co.za searches (#1677)
 
+When the worker refuses a start for lack of daily budget, Redis selects one worker to log it and expires that marker with the SAST day. The queue carries a dedicated limit outcome back to the authenticated caller. Pending paid jobs cannot be hidden by stale snapshots on either initial reads or polls. Automatic readers retain the existing saved-answer behaviour.
+
 The [queue](../../backend/services/market_queue.py) admits billable work only for an opened results sheet. Cards can join an existing lease or read a saved result through the polling path. The worker checks the intent marker before fetching, so a queued automatic job from a prior release fails closed. Drain previous workers before changing source. The scheduler excludes this site's saved criteria before applying the page limit. The [snapshot reader](../../backend/services/market_snapshots.py) passes the same intent to a refresh on an eligible miss. All workers share ten reservations per SAST day in AWS development. Polls and free dataset reads cannot reserve another paid start.
 
 ## Rollback

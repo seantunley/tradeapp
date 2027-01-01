@@ -410,6 +410,8 @@ Compare mixed fuel and transmission results, conflicting body types and differen
 
 ## Optional Cars.co.za search through Apify (#1677)
 
+A full ten-row own-year sample with an exact match completes the search immediately. Smaller samples or those without an exact advert can still widen. The shared counter records a separate daily limit outcome and elects one worker to log the first refusal per SAST day. A refusal while reading wider years keeps the usable adverts and the link. The first search to start a paid refresh waits for it instead of returning the previous prices while it runs.
+
 The Market worker can use [cars_apify](../../backend/services/cars_apify.py) for the Cars.co.za source. The [route](../../backend/routes/live_listings.py) and clients retain the ordinary Market contract. The source is still `carscoza`. AutoTrader, WeBuyCars and the sources permitted for estimates are unchanged. The direct site reader described below remains the default.
 
 The [actor](https://apify.com/davidcastro/cars-co-za-scraper/input-schema) accepts both ends of a year range. Two console trials on 1 January 2027 set both ends to the same year. The 2019 Volkswagen T-Cross returned ten different advert IDs in four seconds and the 2015 Range Rover Sport returned seven in three seconds. These are observations from a free account, with dealer details off. They establish neither ongoing access nor an inventory total. Collection and redisplay rights must be confirmed separately before activation.

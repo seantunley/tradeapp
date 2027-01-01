@@ -16,7 +16,7 @@ _SITE = "carscoza"
 _API = "https://api.apify.com/v2"
 _ACTOR = "ww6UE1sRF0vZHGwK1"  # davidcastro/cars-co-za-scraper
 _BUILD = "0.1.7"  # Both development trials, 1 January 2027.
-_LIMIT = 10
+_LIMIT = ll.CARS_SAMPLE_SIZE
 _FIELDS = ("id,make,model,variant,year,currency,price,mileageKm,colour,city,province,transmission,"
            "fuelType,bodyType,sellerType,dealerName,image,url")
 _log = logging.getLogger(__name__)
@@ -25,16 +25,27 @@ _log = logging.getLogger(__name__)
 # ambiguous POST still consumes a reservation. Never replay a billable POST on timeout.
 _RESERVE = """
 local now = tonumber(redis.call('TIME')[1])
-if tonumber(redis.call('GET', KEYS[1]) or '0') >= tonumber(ARGV[1]) then return 0 end
+local midnight = now + 86400 - ((now + 7200) % 86400)
+if tonumber(redis.call('GET', KEYS[1]) or '0') >= tonumber(ARGV[1]) then
+    if redis.call('SETNX', KEYS[2], '1') == 1 then
+        redis.call('EXPIREAT', KEYS[2], midnight)
+        return -1
+    end
+    return 0
+end
 redis.call('INCR', KEYS[1])
-redis.call('EXPIREAT', KEYS[1], now + 86400 - ((now + 7200) % 86400))
+redis.call('EXPIREAT', KEYS[1], midnight)
 return 1
 """
 
 
 async def _reserve(limit: int):
-    if not await scale_store.redis_client().eval(_RESERVE, 1, scale_store.key("{market-v1}:cars-runs"), limit):
-        raise net.Busy("Live listings are busy. Please try again later.")
+    result = await scale_store.redis_client().eval(_RESERVE, 2, scale_store.key("{market-v1}:cars-runs"),
+                                                   scale_store.key("{market-v1}:cars-limit-reported"), limit)
+    if result == -1:
+        net._log.warning("market_apify daily_limit reached, resets at midnight SAST")
+    if result != 1:
+        raise net.DailyLimit()
 
 
 async def _request(token, *, payload=None, dataset=None, budget=0, retry_read=True):

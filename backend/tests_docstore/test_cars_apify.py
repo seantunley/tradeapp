@@ -233,13 +233,15 @@ def test_worker_pause_and_exhausted_budget(monkeypatch, settings):
         fetch(monkeypatch, lambda req: pytest.fail("No request over budget"))
 
 
-def test_concurrent_daily_reservations(monkeypatch):
+def test_concurrent_daily_reservations(monkeypatch, caplog):
     from test_market_queue import _redis
 
     async def scenario(db):
         results = await asyncio.gather(*(actor._reserve(3) for _ in range(8)), return_exceptions=True)
         assert results.count(None) == 3
         assert sum(isinstance(r, net.Busy) for r in results) == 5
+        assert sum(isinstance(r, net.DailyLimit) for r in results) == 5
+        assert sum("market_apify daily_limit" in r.getMessage() for r in caplog.records) == 1
         key = actor.scale_store.key("{market-v1}:cars-runs")
         assert 0 <= await db.ttl(key) <= 86400
 
@@ -255,3 +257,63 @@ def test_sample_count_never_becomes_a_site_total(monkeypatch):
     out = asyncio.run(ll.search_own_year_first("carscoza", "Volkswagen", "T-Cross", C._replace(year_to=2024), 2019))
     assert search.await_args_list[0].args[3] == C
     assert out["nearby"] and len(out["listings"]) == 2 and out["total_on_site"] is None
+
+
+def test_full_exact_sample_finishes_after_one_range(monkeypatch):
+    first = {"status": "ok", "total_on_site": None, "read": 10, "listings": [{"match": "exact"}]}
+    search = AsyncMock(return_value=first)
+    monkeypatch.setattr(ll, "search", search)
+    result = asyncio.run(ll.search_own_year_first("carscoza", "Volkswagen", "T-Cross",
+                                                C._replace(year_to=2024), 2019, dealer_search=True))
+    assert result == first
+    search.assert_awaited_once()
+
+
+def test_daily_limit_crosses_the_real_queue(monkeypatch, settings):
+    from test_market_queue import _redis
+
+    async def scenario(db):
+        calls = []
+
+        async def limited(make, model, criteria):
+            calls.append(model)
+            raise net.DailyLimit()
+
+        monkeypatch.setitem(ll._FETCH, "carscoza", limited)
+        monkeypatch.delenv("MARKET_LOCAL_READS", raising=False)
+        kw = dict(defer=True, dealer_search=True, user_id="viewer")
+        assert (await ll.search("carscoza", "Volkswagen", "Polo", C, **kw))["status"] == "pending"
+        assert await queue.process_one("carscoza")
+        result = await ll.search("carscoza", "Volkswagen", "Polo", C, poll=True, **kw)
+        assert result["reason"] == "daily_limit" and "midnight SAST" in result["message"]
+        assert result["search_url"].startswith("https://www.cars.co.za/") and calls == ["Polo"]
+
+    _redis(monkeypatch, scenario)
+
+
+def test_paid_snapshot_waits_for_current_price_and_keeps_fallback(monkeypatch):
+    from services import market_snapshots as index
+    import time
+    from datetime import timezone
+
+    monkeypatch.setattr(index, "SAST", timezone.utc)
+    monkeypatch.setattr(index, "OPEN_HOUR", 0)
+    monkeypatch.setattr(index, "CLOSE_HOUR", 24)
+    old = {"fetched_at": time.time() - 10800, "listings": [{"price": 230099}], "_older": True}
+    fresh = {"fetched_at": time.time(), "listings": [{"price": 199000}]}
+    lookup = AsyncMock(return_value=old)
+    monkeypatch.setattr(index, "lookup", lookup)
+    monkeypatch.setattr(queue, "dispatch", AsyncMock(side_effect=[
+        ("pending", None), ("pending", None), ("ok", fresh), ("unavailable", None), ("daily_limit", None)]))
+
+    async def scenario():
+        args = ("carscoza", "Volkswagen", "T-Cross", C, "viewer", None)
+        assert await index.read_or_enqueue(*args, dealer_search=True) == ("pending", None)
+        assert await index.read_or_enqueue(*args, dealer_search=True, poll=True) == ("pending", None)
+        lookup.assert_awaited_once()
+        assert await index.read_or_enqueue(*args, dealer_search=True, poll=True) == ("ok", fresh)
+        assert await index.read_or_enqueue(*args, dealer_search=True, poll=True) == ("ok", old)
+        assert await index.read_or_enqueue(*args, dealer_search=True) == ("ok", {**old, "_daily_limit": True})
+        assert "_daily_limit" not in old
+
+    asyncio.run(scenario())

@@ -8,6 +8,19 @@ import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGener
 const DEADLINE_MS = 100_000; // 65s queue, 25s worker and a final status read
 const MAX_POLLS = 13;
 
+// Notify mounted tiles by vehicle only. No advert data survives the sheet or crosses sessions.
+type CarsListener = (submission: string, generation: number) => void;
+const carsListeners = new Set<CarsListener>();
+
+export function onCarsSearchClosed(listener: CarsListener) {
+  carsListeners.add(listener);
+  return () => { carsListeners.delete(listener); };
+}
+
+export function carsSearchClosed(submission: string, generation: number) {
+  if (generation === authGeneration()) carsListeners.forEach(notify => notify(submission, generation));
+}
+
 function hidden() {
   if (Platform.OS === "web") return typeof document !== "undefined" && document.visibilityState === "hidden";
   return AppState.currentState === "background" || AppState.currentState === "inactive";
