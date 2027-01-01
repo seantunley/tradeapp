@@ -38,7 +38,7 @@ export function SiteButtons({ sites, onOpen }: { sites: SiteSummary[]; onOpen: (
           <Image source={LOGOS[x.site]} style={s.logo} resizeMode="cover" />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={[body(600), { fontSize: 16, lineHeight: 20, color: C.white }]}>{x.label}</Text>
-            <Text style={sand}>{x.loading ? "Looking…" : x.count != null ? countText(x) : "Open the search"}</Text>
+            <Text style={sand}>{x.loading ? "Looking…" : x.count != null ? countText(x) : x.historyCount ? `${x.historyCount} saved · last 72h` : "Open the search"}</Text>
             {x.price != null ? <Text style={sand}>{`Median ${rand(x.price)}`}</Text> : null}
             {x.unstated ? (
               <Text style={sand} testID={`market-${x.site}-unstated`}>{`${x.unstated} of ${x.count} without every detail stated`}</Text>
