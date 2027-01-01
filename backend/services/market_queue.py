@@ -296,6 +296,8 @@ def _public(data, source):
         rows.append(item)
     answer = {k: data[k] for k in ("total_on_site", "read", "fetched_at")}
     answer["left_out"] = {k: data["left_out"][k] for k in ("duplicate", "other_vehicle", "year", "fuel_or_gearbox")}
+    if data.get("partial_pages") is True:
+        answer["partial_pages"] = True
     if invalid:
         if not rows:
             raise ValueError("No safe advert links")
@@ -379,7 +381,7 @@ async def process_one(site):
             and os.getenv("MARKET_LISTINGS_STORE", "").strip().lower() in ("1", "true", "yes")):
         from services import market_listings
         if market_listings.storing():
-            if os.getenv("MARKET_LOCAL_READS") == "1":
+            if os.getenv("MARKET_LOCAL_READS") == "1" and not public.get("partial_pages"):
                 from services import market_snapshots
                 try:
                     async with asyncio.timeout(2):
