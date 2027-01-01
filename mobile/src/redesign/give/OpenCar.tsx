@@ -284,7 +284,7 @@ const s = StyleSheet.create({
   slowLarge: { top: 10, bottom: "auto" },
   slowPhoto: { left: "auto", right: 10 },
   detailCount: { top: "auto", bottom: 9, fontSize: 15, lineHeight: 20 },
-  swipe: Platform.select({ web: { touchAction: "pan-y pinch-zoom" as never }, default: {} }),
+  swipe: { ...(Platform.OS === "web" ? { touchAction: "pan-y pinch-zoom" } as object : null) },
   swipeCount: { position: "absolute", right: 12, bottom: 12, minHeight: 28 },
   previewThumbOn: { borderColor: C.green, opacity: 1 },
   zoom: { position: "absolute", top: 8, right: 8, width: 30, height: 30, borderRadius: 7, backgroundColor: C.veil, alignItems: "center", justifyContent: "center" },
