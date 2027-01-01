@@ -3,8 +3,8 @@
  * stands instead of it (your cover, a declined car, out of the feed). Giving asks first.
  */
 import { carName } from "@/src/utils/carName";
-import React, { useState } from "react";
-import { Image, PanResponder, Platform, Pressable, StyleSheet, Text, type TextInput, useWindowDimensions, View } from "react-native";
+import React, { useCallback, useMemo, useState } from "react";
+import { Image, PanResponder, Platform, Pressable, StyleSheet, Text, type TextInput, type TextStyle, useWindowDimensions, View } from "react-native";
 import Maximize from "lucide-react-native/icons/maximize";
 
 import { PHOTO_ORDER } from "@/src/types/vehicle";
@@ -19,6 +19,7 @@ import { C } from "../tokens";
 import { Btn, Callout } from "../ui";
 import { CoverBox, ReferenceValues } from "./CoverBox";
 import { CoverConfirmation } from "./CoverConfirmation";
+import { PhotoPill } from "./AppControls";
 import { yearOf, type GiveCar } from "./filters";
 import type { CarDetail } from "./useCarDetail";
 import { OFF_FEED, offFeedMine } from "@/src/utils/coverFeed";
@@ -32,15 +33,18 @@ export const vehiclePhotos = (photos: Parameters<typeof resolvePhoto>[0]) =>
   });
 
 // Mounted only for a pending visible selection. Changing the selection restarts the delay.
-function SlowPhoto({ enlarged }: { enlarged: boolean }) {
+function SlowPhoto({ style }: { style: TextStyle[] }) {
   const [slow, setSlow] = useState(false);
   React.useEffect(() => {
     const timer = setTimeout(() => setSlow(true), 700);
     return () => clearTimeout(timer);
   }, []);
-  return slow ? <Text style={[s.count, s.detailCount, s.slowPhoto, enlarged && s.slowLarge]}
+  return slow ? <Text style={[s.count, style]}
     accessibilityLiveRegion="polite" testID="photo-pending">Loading…</Text> : null;
 }
+
+// A mouse that dragged the photo also clicks it when it is let go. That click is part of the swipe.
+let swipedAt = 0;
 
 function photoResponder(onStep: (direction: -1 | 1) => void) {
   let x = 0, y = 0;
@@ -53,6 +57,7 @@ function photoResponder(onStep: (direction: -1 | 1) => void) {
       return true;
     },
     onPanResponderRelease: (_, g) => {
+      swipedAt = Date.now();
       const dx = x + g.dx;
       if (Math.abs(dx) >= Math.max(38, 2 * Math.abs(y + g.dy))) onStep(dx < 0 ? 1 : -1);
     },
@@ -71,14 +76,16 @@ function SwipePhoto({ onStep, children }: {
 }
 
 /** Previous and Next, the current photo's name, and selectable thumbnails. */
-export function Gallery({ sub, photos, selection, title, height, aspectRatio = 2, fill, thumbs = true, flat, preview, thumbnail, warmNext }: {
+export function Gallery({ sub, photos, selection, title, height, aspectRatio = 2, fill, thumbs = true, flat, swipe, preview, thumbnail, warmNext }: {
+  /** The phone car page's photo (#1673): swipe for the next one, tap to enlarge. It fills its frame. */
+  swipe?: boolean;
   thumbnail?: string | null; warmNext?: boolean;
   /** A phone photo grid and the enlarged gallery share a selected slot. */
   selection?: [number, (index: number) => void];
   sub?: any; photos?: ReturnType<typeof vehiclePhotos>; title: string; height?: number; aspectRatio?: number; fill?: boolean; thumbs?: boolean; flat?: boolean;
   preview?: { open: boolean; setOpen: (open: boolean) => void; arrowsOnPhoto?: boolean };
 }) {
-  const box = [s.photo, height == null ? { aspectRatio } : { height }, fill && s.grow, flat && { borderRadius: 0 }];
+  const box = [s.photo, height == null ? { aspectRatio } : { height }, fill && s.grow, flat && { borderRadius: 0 }, swipe && s.swipe];
   const list = photos ?? vehiclePhotos(sub?.photos);
   const localSelection = useState(0);
   const [i, setI] = selection ?? localSelection;
@@ -103,18 +110,21 @@ export function Gallery({ sub, photos, selection, title, height, aspectRatio = 2
   if (Object.keys(ratios).some(uri => !list.some(p => p.uri === uri))) {
     setRatios(Object.fromEntries(Object.entries(ratios).filter(([uri]) => list.some(p => p.uri === uri))));
   }
-  const arrowsOnPhoto = !preview || preview.arrowsOnPhoto;
-  if (!list.length) return <View style={box}><Hatch /></View>;
+  const arrowsOnPhoto = !swipe && (!preview || preview.arrowsOnPhoto);
   const at = i % list.length;
+  const count = list.length;
+  const nav = useCallback((d: number) => { setStepped(true); setAhead(d); setI((at + d + count) % count); }, [at, count, setI]);
+  const swiping = useMemo(() => photoResponder(nav), [nav]); // the same one while a photo loads, or a swipe would be lost
+  if (!list.length) return <View style={box}><Hatch /></View>;
   const cur = list[at];
   // Keep the vehicle in frame on tall phone shots and narrower laptops.
-  const fits = (uri: string) => frameRatio > 0 && Math.abs((ratios[uri] ?? 0) / frameRatio - 1) < 0.12;
-  const nav = (d: number) => { setStepped(true); setAhead(d); setI((at + d + list.length) % list.length); };
+  const fits = (uri: string) => swipe ? (ratios[uri] ?? frameRatio) >= 1.2
+    : frameRatio > 0 && Math.abs((ratios[uri] ?? 0) / frameRatio - 1) < 0.12;
   const uris = list.map(p => p.uri);
   const stage = {
     photos: uris, photo: cur.uri, label: `${title}, ${cur.label}`,
     ...photoAhead(uris, at, ahead, stepped, !!warmNext && at === 0, !!warmNext),
-    pendingCue: warmNext ? <SlowPhoto key={cur.uri} enlarged={!!preview?.open} /> : null,
+    pendingCue: warmNext ? <SlowPhoto key={cur.uri} style={preview?.open ? [s.detailCount, s.slowPhoto, s.slowLarge] : swipe ? [] : [s.detailCount, s.slowPhoto]} /> : null,
   };
   const largeIndex = priorLarge ? uris.indexOf(priorLarge) : -1;
   const caption = (state: StageState) => (state === "loading" ? `Loading ${cur.label}…` : `${at + 1} of ${list.length} · ${cur.label}`);
@@ -152,11 +162,13 @@ export function Gallery({ sub, photos, selection, title, height, aspectRatio = 2
   });
   return (
     <View style={[{ gap: preview ? 6 : 8 }, fill && s.grow]}>
-      <View style={box} onLayout={preview?.arrowsOnPhoto ? ({ nativeEvent: { layout } }) => {
+      <View style={box} {...(swipe && list.length > 1 ? swiping.panHandlers : null)} onLayout={preview?.arrowsOnPhoto ? ({ nativeEvent: { layout } }) => {
         if (layout.height) setFrameRatio(layout.width / layout.height);
       } : undefined}>
-        <PhotoStage {...stage} poster={thumbnail} visible={!preview?.open} resizeMode={uri => preview?.arrowsOnPhoto && !fits(uri) ? "contain" : "cover"} onLoad={learn} onState={setHero}
-          renderCounter={preview?.arrowsOnPhoto ? previous => (
+        <PhotoStage {...stage} poster={thumbnail} posterMode={swipe ? "cover" : undefined} visible={!preview?.open} resizeMode={uri => preview?.arrowsOnPhoto && !fits(uri) ? "contain" : "cover"} onLoad={learn} onState={setHero}
+          renderCounter={swipe ? previous => (
+            <PhotoPill icon="gallery" text={`${(previous ? uris.indexOf(previous) : at) + 1} / ${list.length}`} style={s.swipeCount} />
+          ) : preview?.arrowsOnPhoto ? previous => (
             <Text style={[s.count, s.detailCount]} accessibilityState={{ busy: !!previous }}>
               {previous && !warmNext ? `Loading ${cur.label}…` : `${(previous ? uris.indexOf(previous) : at) + 1} / ${list.length}`}
             </Text>
@@ -167,7 +179,9 @@ export function Gallery({ sub, photos, selection, title, height, aspectRatio = 2
             {arrow(1, [s.round, preview && s.roundDark, { right: 10 }])}
           </>
         ) : null}
-        {preview ? <Pressable style={s.zoom} onPress={() => preview.setOpen(true)} accessibilityRole="button" accessibilityLabel="Enlarge vehicle photos">
+        {/* A photo that didn't load has its own button. */}
+        {swipe ? hero === "failed" ? null : <Pressable style={StyleSheet.absoluteFill} onPress={() => { if (Date.now() - swipedAt > 100) preview?.setOpen(true); }}
+          accessibilityRole="button" accessibilityLabel="Enlarge vehicle photos" /> : preview ? <Pressable style={s.zoom} onPress={() => preview.setOpen(true)} accessibilityRole="button" accessibilityLabel="Enlarge vehicle photos">
           <Maximize size={16} color={C.white} aria-hidden />
         </Pressable> : <Text style={s.count}>{caption(hero)}</Text>}
       </View>
@@ -270,6 +284,8 @@ const s = StyleSheet.create({
   slowLarge: { top: 10, bottom: "auto" },
   slowPhoto: { left: "auto", right: 10 },
   detailCount: { top: "auto", bottom: 9, fontSize: 15, lineHeight: 20 },
+  swipe: Platform.select({ web: { touchAction: "pan-y pinch-zoom" as never }, default: {} }),
+  swipeCount: { position: "absolute", right: 12, bottom: 12, minHeight: 28 },
   previewThumbOn: { borderColor: C.green, opacity: 1 },
   zoom: { position: "absolute", top: 8, right: 8, width: 30, height: 30, borderRadius: 7, backgroundColor: C.veil, alignItems: "center", justifyContent: "center" },
   arrow: { alignItems: "center", justifyContent: "center", width: 26, height: 34, flexShrink: 0 },

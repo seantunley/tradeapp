@@ -26,7 +26,7 @@ export function hasWindow(value: any): value is GiveWindow {
 
 export function orderFor(tab: List, desktop: boolean, sort = FIRST_SORT, manual = false) {
   // The other consumer of /mine (Home) keeps its newest-cover order. Give uses the car's date.
-  if (!desktop) return tab === "given" || tab === "declined" ? "&sort_key=created&sort_dir=-1" : "";
+  if (!desktop && !manual) return tab === "given" || tab === "declined" ? "&sort_key=created&sort_dir=-1" : "";
   const auto = tab === "waiting" && !manual;
   const order = auto ? FIRST_SORT : sort;
   return `&sort_key=${order.key}&sort_dir=${order.dir}` + (auto ? "&auto_sort=1" : "");

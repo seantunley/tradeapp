@@ -1,1 +1,7 @@
 docs/architecture/testing-and-quality.md	| 2026-12-31 | {version} | Tests wait for background work before their schema is dropped (#1660). Only the new section was checked. |
+docs/architecture/frontend-architecture.md	| 2027-01-01 | {version} | Give cover on a phone is a scrolling list and its car page has a new layout (#1673). Only those sections were checked. |
+docs/architecture/tenancy-architecture.md	| 2027-01-01 | {version} | The phone's Give cover is a list (#1673). Only that line was checked. |
+docs/architecture/performance-architecture.md	| 2027-01-01 | {version} | The next car prepared on the phone's car page is a photo only (#1673). Only that section was checked. |
+docs/modules/capacity.md	| 2027-01-01 | {version} | Photos in the phone's Give cover list, with a before and after (#1673). Only that section was checked. |
+docs/modules/cover-picks.md	| 2027-01-01 | {version} | Picks, Sort and the make mark in the phone's Give cover list (#1673). Only those sections were checked. |
+docs/modules/cover-certificates.md	| 2027-01-01 | {version} | Where the certificate and the reports sit on the phone's car page (#1673). Only that paragraph was checked. |

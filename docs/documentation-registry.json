@@ -85,7 +85,9 @@
         "backend/tests_docstore/test_home_rollups.py",
         "backend/tests_docstore/test_media_execution.py",
         "mobile/src/features/vehicle/readLiveListings.ts",
-        "mobile/src/redesign/give/CoverPicture.tsx"
+        "mobile/src/redesign/give/CoverPicture.tsx",
+        "mobile/src/redesign/give/KeepPlace.tsx",
+        "mobile/__tests__/giveListPlace.test.tsx"
       ]
     },
     {

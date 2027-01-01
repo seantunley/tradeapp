@@ -65,25 +65,26 @@ export function useCoverPicture(car?: GiveCar, remembered?: string, path = COVER
   return car?.front_photo ?? car?.thumbnail ?? remembered ?? (picture && picture.car === car && picture.generation === generation ? picture.uri : null);
 }
 
-export function CoverPicture({ car, previews, children, recent, current }: {
-  recent?: Map<object, string>; current?: boolean;
-  car: GiveCar; previews?: WeakMap<object, string>; children: (uri: string | null) => React.ReactNode;
+/** The photos one list has shown, the oldest dropped first, so scrolling back or a refresh asks for nothing again.
+ * A photo is kept under its car and the server's mark for it, which changes with the photo. A row without a mark
+ * (an older server) is known only by itself. One list's memory ends with its session, dealership and picks. */
+const KEPT = 40;
+const mark = (car: GiveCar) => car.thumbnail_rev ? `${car.id}|${car.thumbnail_rev}` : car;
+export class Pictures {
+  private seen = new Map<object | string, string>();
+  get(car: GiveCar) { return this.seen.get(mark(car)); }
+  keep(car: GiveCar, uri: string) {
+    if (uri.length > 256 * 1024 || !/^data:image\/(jpeg|png|webp);base64,/.test(uri)) return;
+    this.seen.delete(mark(car));
+    this.seen.set(mark(car), uri);
+    if (this.seen.size > KEPT) this.seen.delete(this.seen.keys().next().value!);
+  }
+}
+
+export function CoverPicture({ car, children, pictures }: {
+  car: GiveCar; pictures?: Pictures; children: (uri: string | null) => React.ReactNode;
 }) {
-  const uri = useCoverPicture(car, recent?.get(car));
-  // Remember completed neighbours too, so rocking between two cards doesn't
-  // keep requesting the outer edges. Promote again when a card becomes current.
-  useLayoutEffect(() => {
-    if (!recent || (!current && recent.has(car)) || !car.thumbnail_pending || !uri || uri.length > 256 * 1024 ||
-        !/^data:image\/(jpeg|png|webp);base64,/.test(uri)) return;
-    recent.delete(car);
-    recent.set(car, uri);
-    if (recent.size > 12) recent.delete(recent.keys().next().value!);
-  }, [car, current, recent, uri]);
-  // Only mounted rows can hand a lazy picture to their own detail on press.
-  useLayoutEffect(() => {
-    if (!previews || typeof uri !== "string" || !car.thumbnail_pending || !uri.startsWith("data:image/")) return;
-    previews.set(car, uri);
-    return () => { previews.delete(car); };
-  }, [previews, car, uri]);
+  const uri = useCoverPicture(car, pictures?.get(car));
+  useLayoutEffect(() => { if (car.thumbnail_pending && uri) pictures?.keep(car, uri); }, [car, pictures, uri]);
   return <>{children(uri)}</>;
 }

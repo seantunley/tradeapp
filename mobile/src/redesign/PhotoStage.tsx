@@ -41,11 +41,11 @@ export function PhotoFailed({ onRetry }: { onRetry: () => void }) {
   </View>;
 }
 
-export function PhotoStage({ photos, photo, next, later, visible = true, poster, pendingCue, label, resizeMode = "cover", onLoad, onState, onPrevious, testID, renderCounter }: {
+export function PhotoStage({ photos, photo, next, later, visible = true, poster, posterMode = "contain", pendingCue, label, resizeMode = "cover", onLoad, onState, onPrevious, testID, renderCounter }: {
   /** This vehicle's photos: one kept from before is only ever shown while it is still in this list. */
   photos: (string | null | undefined)[]; photo?: string | null; next?: string; later?: string; visible?: boolean; label?: string;
   /** The opening's inline thumbnail bridges the first decode, even if the user steps early. */
-  poster?: string | null;
+  poster?: string | null; posterMode?: Mode;
   pendingCue?: React.ReactNode;
   onPrevious?: (uri?: string) => void;
   renderCounter?: (previous?: string) => React.ReactNode;
@@ -90,7 +90,7 @@ export function PhotoStage({ photos, photo, next, later, visible = true, poster,
   useLayoutEffect(() => { onState?.(state); }, [state, onState]); // before paint: the caption never names the wrong photo
 
   return <>
-    {preview ? <Image source={{ uri: preview }} defaultSource={{ uri: preview }} resizeMode="contain" fadeDuration={0}
+    {preview ? <Image source={{ uri: preview }} defaultSource={{ uri: preview }} resizeMode={posterMode} fadeDuration={0}
       accessibilityLabel={photo === photos[0] && label ? label : "Vehicle thumbnail"} style={StyleSheet.absoluteFill} testID="gallery-opening-thumbnail" /> : null}
     {asked.filter(uri => photos.includes(uri) && !failed.includes(uri)).map(uri => {
       const key = `${uri}#${tries[uri] ?? 0}`;

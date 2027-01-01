@@ -69,7 +69,7 @@ export function EditSearch({ g, search, onClose }: { g: Give; search: Saved; onC
   );
 }
 
-export function SaveSearch({ g, onPing, showChips = true }: { g: Give; onPing?: (p: Ping) => void; showChips?: boolean }) {
+export function SaveSearch({ g, onPing, showChips = true, label }: { g: Give; onPing?: (p: Ping) => void; showChips?: boolean; label?: string }) {
   const desk = useDesk();
   const sv = g.saved;
   const [form, setForm] = useState<{ name: string; channels: Channel[] } | null>(null);
@@ -89,7 +89,7 @@ export function SaveSearch({ g, onPing, showChips = true }: { g: Give; onPing?: 
   };
   return (
     <>
-      <Btn small kind={desk ? "graphite" : "ghost"} label={desk ? "Save search" : "Save this search"} icon={desk ? "plus" : undefined}
+      <Btn small kind={desk ? "graphite" : "ghost"} label={label ?? (desk ? "Save search" : "Save this search")} icon={desk ? "plus" : undefined}
         style={desk ? s.saveButton : undefined} onPress={() => setForm({ name: suggested(), channels: ["Push"] })} testID="save-search" />
       {showChips && sv.rows?.length ? (
         <>

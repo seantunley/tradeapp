@@ -53,5 +53,5 @@ export function rowTag(c: GiveCar, tab: Tab): { label: string; tone: "white" | "
 /** The car still takes covers: the server's `can_place_cover` when it sends one (#455), otherwise yes (main). */
 export const takesCovers = (c: { can_place_cover?: boolean | null; [k: string]: unknown } | null | undefined) => c?.can_place_cover !== false;
 
-/** What the phone feed's counter says: "2 of 7 waiting". */
-export const feedCount = (i: number, n: number) => (n ? `${Math.min(i + 1, n)} of ${n} waiting` : "");
+/** Less than a day left to cover it (`timeLeft`'s words): amber on the phone. */
+export const closingSoon = (left: string) => left.endsWith(" left") && !left.includes("d ");
