@@ -51,7 +51,11 @@ jobs:
               code=$(curl -sS -D "$probe_headers" -o "$probe_body" -w '%{http_code}' --max-time 20 "$url") || code=000
               if [ "$code" = 200 ] && [ "$url" = 'https://dev.tradeapp.co.za/api/operations/live' ]; then
                 # A live API can still have a failed backup or worker. Never put internal details into the issue.
-                grep -Eiq '^x-tradeapp-dev-check:[[:space:]]*ok[[:space:]]*$' "$probe_headers" || code="development-check-failed"
+                if grep -Eiq '^x-tradeapp-dev-check:[[:space:]]*renew[[:space:]]*$' "$probe_headers"; then
+                  code="development-certificate-renewal-required"
+                elif ! grep -Eiq '^x-tradeapp-dev-check:[[:space:]]*ok[[:space:]]*$' "$probe_headers"; then
+                  code="development-check-failed"
+                fi
               fi
               if [ "$code" = 200 ] && [ "$url" = "$edge_probe" ]; then
                 # An old/misrouted Worker may serve the SPA with HTTP 200.

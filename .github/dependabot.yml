@@ -8,6 +8,9 @@ updates:
     directory: /infrastructure/aws-development/autotrader
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: haproxy
+        update-types: [version-update:semver-major, version-update:semver-minor]
     labels: [dependencies, backend]
     commit-message:
       prefix: "chore(deps)"

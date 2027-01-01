@@ -91,13 +91,18 @@ def evidence(now=None):
     return out
 
 
-def monitor_ok(now=None):
-    """One public bit for the external monitor. No database, secrets, topology or provider calls."""
+def monitor_status(now=None):
+    """Distinguish renewal alone from a failing service without publishing internal details."""
     now = int(time.time()) if now is None else now
     doc = evidence(now)
     required = (key for key in HEALTH if key != "lago" or billing_config.enabled())
-    return (all(doc.get(k) is True for k in (*required, "matched", "db_backup", "ops_backup"))
-            and all(doc.get(k, True) for k in ("relay_client", "relay_server"))
+    if not (all(doc.get(k) is True for k in (*required, "matched", "db_backup", "ops_backup"))
             and all(doc.get(k) is False for k in ("last_failed", "restore_failed"))
             and "copy" in doc and 0 <= now - doc["copy"] < 26 * 3600
-            and "restore" in doc and 0 <= now - doc["restore"] < DRILL_MAX_AGE)
+            and "restore" in doc and 0 <= now - doc["restore"] < DRILL_MAX_AGE):
+        return "attention"
+    return "ok" if all(doc.get(k, True) for k in ("relay_client", "relay_server")) else "renew"
+
+
+def monitor_ok(now=None):
+    return monitor_status(now) == "ok"

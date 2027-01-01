@@ -156,6 +156,12 @@ def test_live_signal_is_aggregate_and_independent_of_api_liveness(site, monkeypa
     assert signal() == "attention"
     path.write_text(json.dumps(_healthy(now)))
     assert signal() == "ok"
+    renewal = dict(_healthy(now), relay_server=True, relay_client=False)
+    path.write_text(json.dumps(renewal))
+    assert signal() == "renew"
+    for fault in ({"last_failed": True}, {"market": False}, {"ops_backup": False}):
+        path.write_text(json.dumps(renewal | fault))
+        assert signal() == "attention"
     for change in ([{key: False} for key in (*dev.HEALTH, "db_backup", "ops_backup", "matched")] +
                    [dict(last_failed=True), dict(restore_failed=True), dict(at=now-181), dict(copy=now-26*3600),
                     dict(restore=now-dev.DRILL_MAX_AGE), dict(copy=None), dict(restore_failed="false")]):
