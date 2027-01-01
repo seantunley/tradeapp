@@ -107,8 +107,9 @@ export function browse(cars: GiveCar[], f: Filters, lastVisit: string | null | u
   return { res, fresh: res.filter((c) => isNew(c, lastVisit)), older: res.filter((c) => !isNew(c, lastVisit)) };
 }
 
-/** The desktop table's sortable columns (prototype GCOLS) and the sort a column head sets: 1 ascending, -1 descending. */
-export type GiveSortKey = "car" | "ref" | "plate" | "prov" | "km" | "trade" | "retail" | "source" | "covers" | "left" | "status";
+/** The desktop table's sortable columns (prototype GCOLS) and the sort a column head sets: 1 ascending, -1 descending.
+ * `created` is the phone's "Newest first": the table has no such column. */
+export type GiveSortKey = "created" | "car" | "ref" | "plate" | "prov" | "km" | "trade" | "retail" | "source" | "covers" | "left" | "status";
 export type GiveSort = { key: GiveSortKey; dir: 1 | -1 };
 /** The prototype's first sort: the car leaving the live feed soonest at the top. */
 export const FIRST_SORT: GiveSort = { key: "left", dir: 1 };
@@ -118,6 +119,7 @@ export const nextSort = (s: GiveSort, key: GiveSortKey): GiveSort => ({ key, dir
 
 const sortValue = (c: GiveCar, key: GiveSortKey, title: (c: GiveCar) => string): string | number | null => {
   switch (key) {
+    case "created": return parseTime(c.created_at)?.getTime() ?? null;
     case "car": return title(c).toLowerCase();
     case "ref": return c.reference?.trim() || null;
     case "plate": return plateSortValue(c.license_number) || null;

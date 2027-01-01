@@ -1,7 +1,8 @@
-/** Car Feed Give cover (#478): the cover gauge's figures, the tag under each car, the live-feed flag and the feed count. */
+/** Car Feed Give cover (#478): the cover gauge's figures, the tag under each car, the live-feed flag and the last day. */
 import { describe, expect, it } from "@jest/globals";
 
-import { coverGauge, feedCount, rowTag, takesCovers } from "@/src/redesign/give/view";
+import { closingSoon, coverGauge, rowTag, takesCovers } from "@/src/redesign/give/view";
+import { timeLeft } from "@/src/redesign/give/filters";
 
 describe("cover gauge", () => {
   it("draws nothing without a TransUnion trade value", () => {
@@ -33,15 +34,16 @@ describe("list tags", () => {
   });
 });
 
-describe("live feed and count", () => {
+describe("live feed", () => {
   it("follows the server's can_place_cover, yes when it sends none", () => {
     expect(takesCovers({ can_place_cover: false })).toBe(false);
     expect(takesCovers({ can_place_cover: true })).toBe(true);
     expect(takesCovers({})).toBe(true);
   });
-  it("counts the car on screen", () => {
-    expect(feedCount(0, 4)).toBe("1 of 4 waiting");
-    expect(feedCount(9, 4)).toBe("4 of 4 waiting");
-    expect(feedCount(0, 0)).toBe("");
+  it("marks a car with less than a day left", () => {
+    const soon = (hours: number) => closingSoon(timeLeft({ id: "a", open_until: new Date(1e12 + hours * 3600000).toISOString() }, 1e12));
+    expect([0.5, 5, 23.9, 24, 30, 72].map(soon)).toEqual([true, true, true, false, false, false]);
+    expect(soon(-1)).toBe(false); // closed
+    expect(closingSoon(timeLeft({ id: "a" }))).toBe(false); // no deadline given
   });
 });

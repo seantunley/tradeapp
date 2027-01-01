@@ -23,6 +23,10 @@ The bounded Give Cover list adds `opening_revision` and a boolean `unseen` for a
 
 The History vehicle page and [Deal Outcomes](../../backend/routes/stats.py) use the dealership version too. A change-driven outcomes request sets `snapshot=1` to bypass the expiry sweep. An ordinary visit retains the existing sweep. The [two-session test](../../backend/tests_docstore/test_live_cover_detail.py) checks a placement, a revision, the list sort and the read-only outcome path.
 
+## Dashboard aggregate visibility (#1671)
+
+For `GET /stats/covers-30d`, only valid in-window pricing timestamps contribute to the disclosure threshold. The [stats query](../../backend/routes/stats.py) requires a JSON string with a date and time prefix that PostgreSQL accepts as a timestamp. A compact number such as `20261222`, its compact text form and an invalid hour cannot turn nine eligible records into ten. At nine eligible records the response includes `count: 9` and `total_zar: null`. Clients must keep the amount hidden while the value is null. The existing response fields and date range are unchanged.
+
 ## Recon permissions (#1414)
 
 Dealers can read estimates for one active dealership. POST `/api/recon/estimate` consumes the detail budget. POST `/api/recon/status` checks pending IDs and returns one boolean. These exact reads skip write tracking and successful request audit rows. Managers use `PUT /api/recon/network` with `enabled` and `revision` to manage provincial participation, initially off. The rate book includes current participation. Only aggregate prices are returned across dealerships. Since #1568 an estimate queues a market search for every marked repair, whatever the dealership has saved for it, and a market price leads the answer. The dealership's own rates and invoices answer when none is found. Only a repair with no priced operation, or a tyre with no size, is never searched. Research and photo calls can incur separate fees. Only administrators review evidence. See [recon estimates](../modules/recon-estimates.md).

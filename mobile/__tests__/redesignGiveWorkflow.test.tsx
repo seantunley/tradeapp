@@ -7,6 +7,8 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react-n
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React from "react";
 
+import { look } from "./giveList";
+
 type Pending = { path: string; method: string; body?: string; resolve: (v: unknown) => void };
 let mockPending: Pending[] = [];
 let mockActing: string | null = null;
@@ -51,6 +53,7 @@ jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
 }));
 
 const { GiveRedesign } = require("@/src/redesign/give/GiveRedesign");
+const { NO_FILTERS } = require("@/src/redesign/give/filters");
 
 const car = (id: string, extra: object = {}) => ({ id, make_name: "VW", model_name: id, reference: `TA-${id}`, can_place_cover: true, ...extra });
 const detail = (id: string, extra: object = {}) => ({ submission: { id, make_name: "VW", model_name: id, tu_values_trade: 250000, tu_values_retail: 290000 },
@@ -71,7 +74,7 @@ beforeEach(async () => {
   mockWidth = 1440;
   mockG = {
     res: ["a", "b", "c"].map((id) => car(id)), fresh: [], tab: "waiting", counts: { waiting: 3, given: 0, declined: 0 },
-    f: { q: "", newOnly: false, prov: null, body: null, mil: [] }, set: jest.fn(), setTab: jest.fn(), sort: { key: "left", dir: 1 }, sortBy: jest.fn(),
+    f: NO_FILTERS, set: jest.fn(), setAll: jest.fn(), total: 3, listedCar: () => undefined, leftLists: () => false, setTab: jest.fn(), sort: { key: "left", dir: 1 }, sortBy: jest.fn(),
     provinces: [], on: 0, clear: jest.fn(), countLine: "3 cars waiting for your cover", loading: false, error: null, hasData: true, cut: null,
     saved: { rows: [], canSave: false, hint: "", isCurrent: () => false, meta: () => "", toggle: jest.fn(), remove: jest.fn(), save: jest.fn(), preview: () => null },
     savedCars: { has: () => false, toggle: jest.fn(), forget: jest.fn() }, savedOnly: false, setSavedOnly: jest.fn(), savedN: 0,
@@ -80,15 +83,12 @@ beforeEach(async () => {
   };
 });
 
-it("routes an installed phone through the swipe feed with Skip separate from both directions", async () => {
+it("gives an installed phone every car in one list, with no pager or Skip of its own (#1673)", async () => {
   mockWidth = 390;
   await render(<GiveRedesign />);
-  const pager = within(screen.getByTestId("car-pager"));
-  expect(pager.queryByText("Skip car")).toBeNull();
-  await fireEvent.press(pager.getByTestId("cover-next"));
-  expect(screen.getByTestId("card-b")).toBeTruthy();
-  await fireEvent.press(screen.getByTestId("cover-prev"));
-  expect(screen.getByTestId("card-a")).toBeTruthy();
+  await look();
+  for (const id of ["a", "b", "c"]) expect(screen.getByTestId(`card-${id}`)).toBeTruthy();
+  for (const id of ["car-pager", "vehicle-actions"]) expect(screen.queryByTestId(id)).toBeNull();
   expect(posts()).toHaveLength(0);
 });
 
@@ -109,6 +109,7 @@ it("an open car on the phone that the loaded rows no longer hold keeps its price
   mockG.listedCar = (id: string) => mockG.res.find((c: { id: string }) => c.id === id);
   mockG.leftLists = () => false; // there are more pages than the ones loaded
   const view = await render(<GiveRedesign />);
+  await look();
   await fireEvent.press(screen.getByTestId("car-c"));
   await answer("/api/cover/submissions/c", detail("c"));
   await fireEvent.changeText(screen.getByTestId("cover-value"), "250000");
