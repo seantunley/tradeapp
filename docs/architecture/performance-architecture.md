@@ -426,3 +426,7 @@ The cost grows with the photos of the one car on screen, never with the number o
 ## AutoTrader search cost (#1669)
 
 Normal mode still fetches at most three pages per search. When a later page fails, gathering both outcomes may wait for the slower request within the existing deadline. Successful pages can now supply up to the existing row cap. The optional first-page limit saves up to two outbound requests per search at the cost of narrower coverage. Separate year ranges still count as separate searches. No new retries or scheduled work.
+
+## AutoTrader history during an outage (#1669)
+
+Only an unavailable AutoTrader search for an authorised submission can trigger the additional history query. Limit it to a projection of 75 recent rows, a 72-hour window and a half-second database deadline. The tile receives just the count. A timeout leaves the original response intact. History is independent of the six-hour live snapshot limit.
