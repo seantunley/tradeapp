@@ -52,7 +52,15 @@ def test_month_counts_labels_and_lossless_fallback(monkeypatch):
 def test_covers_of_30_days_add_up_as_the_stored_amounts_do(monkeypatch):
     """The sum is SQL (#1444). Each car's amount is its price, else the offer, else the offer in admin_pricing."""
     async def scenario(api, tokens, db):
-        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        from routes import stats
+
+        class NewYear(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2027, 1, 1, 12, tzinfo=timezone.utc).astimezone(tz)
+
+        monkeypatch.setattr(stats, "datetime", NewYear)
+        today = NewYear.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
         day, million = (today - timedelta(days=3)).isoformat(), 1_000_000
         counted = [{"price": million}, {"price": 2.5 * million}, {"price": "4000000"}, {"price": True},
                    {"price": 0, "offer_to_dealer_zar": 8 * million}, {"price": None, "offer_to_dealer_zar": 0},
@@ -63,6 +71,8 @@ def test_covers_of_30_days_add_up_as_the_stored_amounts_do(monkeypatch):
         left_out = [{}, {"price": "about 5"}, {"price": [5]}, {"price": 0}, {"admin_pricing": [{"offer_to_dealer_zar": 5}]},
                     {"price": million, "retracted": True}, {"price": million, "status": "pending"},
                     {"price": million, "priced_at": today.isoformat()}, {"price": million, "priced_at": 20261222},
+                    {"price": million, "priced_at": "20261222"},
+                    {"price": million, "priced_at": "2026-12-15T99:00:00Z"},
                     {"price": million, "priced_at": (today - timedelta(days=31)).isoformat()}]
         await db.submissions.insert_many([{"id": f"c{n}", "status": "priced", "priced_at": day, **car}
                                           for n, car in enumerate([*counted[1:], *left_out])])
