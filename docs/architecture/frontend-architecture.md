@@ -1522,3 +1522,7 @@ The [Trust Report builder](../../mobile/src/redesign/vehicle/OwnerTrustReport.ts
 ### Trust Report badge wording (#1403)
 
 The Give cover "Trust Report on file" badge ([TrustReportBadge.tsx](../../mobile/src/redesign/give/TrustReportBadge.tsx)) carries its explanation as the web tooltip and the accessibility label: "The dealership that loaded this car has a full Trust Report for it. Give cover to unlock your private Cover Certificate." It used to say the dealership "generated" the report, which dealer wording may not say.
+
+## Partial AutoTrader results (#1669)
+
+The detailed results view shows a coverage notice above the price summary when `partial_pages` is true. The listing count supplied by the site remains separate from the number displayed. The summary uses only visible matching adverts. Keep the existing site link for dealers who want to inspect the remaining results. A first-page refusal still leads to the unavailable view.
