@@ -134,7 +134,7 @@ export function ListingLines({ sites, onOpen }: { sites: SiteSummary[]; onOpen: 
       <Image source={LOGOS[x.site]} style={d.logo} resizeMode="cover" accessibilityIgnoresInvertColors />
       <View style={d.itemText}>
         <Text style={ds.value}>{x.label}</Text>
-        <Text style={ds.small}>{x.loading ? "Looking…" : x.count != null ? countText(x) : "Open the search"}</Text>
+        <Text style={ds.small}>{x.loading ? "Looking…" : x.count != null ? countText(x) : x.historyCount ? `${x.historyCount} saved · last 72h` : "Open the search"}</Text>
         {x.unstated ? <Text style={ds.small} testID={`market-${x.site}-unstated`}>{`${x.unstated} of ${x.count} without every detail stated`}</Text> : null}
       </View>
       {x.price != null ? <View style={d.price}>
