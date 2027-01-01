@@ -7,3 +7,4 @@ docs/modules/cover-picks.md	| 2027-01-01 | {version} | Picks, Sort and the make 
 docs/modules/cover-certificates.md	| 2027-01-01 | {version} | Where the certificate and the reports sit on the phone's car page (#1673). Only that paragraph was checked. |
 docs/architecture/api-architecture.md	| 2027-01-01 | {version} | The 30-day dashboard figure leaves out dates that cannot be read (#1671). Only that section was checked. |
 docs/architecture/workflow-architecture.md	| 2027-01-01 | {version} | The ten-car minimum of the 30-day figure around a new year (#1671). Only that section was checked. |
+docs/architecture/frontend-architecture.md	| 2027-01-01 | {version} | When the phone's Give cover list lets go of the car being read, and which car that is (#1673). Only that section was checked. |

@@ -33,6 +33,14 @@ export class RowHeights {
     }
     return this.rows[index] ?? { length: 0, offset: 0, index };
   };
+
+  /** The row being read when the list is scrolled this far, by the rule `KeepPlace` has. */
+  reading(data: readonly { id: string }[], scrolled: number) {
+    return data.find((_, i) => {
+      const { offset, length } = this.at([{ data }], i + 1);
+      return offset + length > scrolled + READING;
+    })?.id ?? null;
+  }
 }
 
 type Props = {
@@ -46,13 +54,13 @@ type Props = {
 type Car = { id: string; top: number; height: number };
 type Seen = Car[];
 
+/** Under the search and tools, which stay in view: the first car with more than its edge showing. */
+const READING = 150;
+
 /** The cars around it are drawn and measured a few at a time, and each can move it. It is held until it has stood still
  * for `STILL` frames, `LONGEST` at most (about three seconds). */
 const STILL = 20;
 const LONGEST = 180;
-
-/** Under the search and tools, which stay in view: the first car with more than its edge showing. */
-const READING = 150;
 
 export class KeepPlace extends React.Component<Props> {
   frame = 0;
@@ -77,8 +85,10 @@ export class KeepPlace extends React.Component<Props> {
   }
 
   componentDidUpdate(was: Props, _: unknown, seen: Seen | null) {
+    if (was.list !== this.props.list) return this.letGo(); // another tab, search or order starts at its own first car
     const box = seen && this.props.scroller();
     if (!box) return;
+    this.letGo();
     const { ids } = this.props;
     const car = seen.find(({ id }) => ids.includes(id)); // the car being read, or the next one that is still there
     if (!car) return;
@@ -87,7 +97,6 @@ export class KeepPlace extends React.Component<Props> {
       const card = this.cards(box).find(el => el.dataset.car === car.id);
       return card ? card.getBoundingClientRect().top - car.top : null;
     };
-    cancelAnimationFrame(this.frame);
     // Too many cars came in above for it to be drawn: go to about where it is, and it is drawn there.
     box.scrollTop += off() ?? (ids.indexOf(car.id) - was.ids.indexOf(car.id)) * car.height;
     const held = this.held = { id: car.id, top: car.top, height: car.height, at: box.scrollTop };
@@ -106,7 +115,12 @@ export class KeepPlace extends React.Component<Props> {
     this.frame = requestAnimationFrame(again);
   }
 
-  componentWillUnmount() { cancelAnimationFrame(this.frame); }
+  letGo() {
+    cancelAnimationFrame(this.frame);
+    this.held = null;
+  }
+
+  componentWillUnmount() { this.letGo(); }
 
   render() { return this.props.children; }
 }

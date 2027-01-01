@@ -128,6 +128,17 @@ describe("the phone's list", () => {
     expect(lookups()).toEqual(["f"]);
   });
 
+  it("keeps the first of two cars when a short screen shows half of each", async () => {
+    mockWidth = 390;
+    await render(<GiveRedesign />);
+    await waitFor(() => expect(screen.getByTestId("card-a")).toBeTruthy());
+    await look(ROOM - 230, 460); // 230 of "a", then 230 of "b"
+    await change(["x", "y", "z", "a", "b", "c", "d"], "aa.02"); // both are past the page that is read again
+    await waitFor(() => expect(lookups()).toEqual(["a"]));
+    await look(0, 3000);
+    expect(screen.getByTestId("card-a")).toBeTruthy();
+  });
+
   it("drops it only when the car really left", async () => {
     await atF();
     hold();

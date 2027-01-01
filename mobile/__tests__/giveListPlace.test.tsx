@@ -105,6 +105,23 @@ describe("a live update on the phone's list", () => {
     await page.rerender(list(["x", "a", "b", "c"], "given"));
     expect(box.scrollTop).toBe(at);
   });
+
+  it("lets go of the car it was holding when the order changes before it has stood still", async () => {
+    const page = await render(list(["a", "b", "c", "d"]));
+    await page.rerender(list(["a", "b", "c", "d"])); // a refresh, at the top
+    expect(frames).toHaveLength(1);
+    await page.rerender(list([], "waiting, lowest mileage")); // its answer isn't in yet
+    await page.rerender(list(["d", "c", "b", "a"], "waiting, lowest mileage"));
+    for (let i = 0; i < 20; i++) frame();
+    expect(box.scrollTop).toBe(0);
+  });
+
+  it("stops holding when none of the cars on screen are left", async () => {
+    const page = await reading(["a", "b", "c"], "a");
+    await page.rerender(list(["x", "a", "b", "c"]));
+    await page.rerender(list(["y", "z"]));
+    expect(frames).toHaveLength(0);
+  });
 });
 
 it("gives the list each car's own height, and the usual one until it is measured", () => {
@@ -120,6 +137,8 @@ it("gives the list each car's own height, and the usual one until it is measured
   const later = [{ id: "new" }, ...data];
   expect([1, 2, 3, 5].map(i => at(later, i))).toEqual([[300, 500], [800, 400], [1200, 600], [2300, 60]]); // by car, not by row
   expect(heights.at([{ data: later }], 99).length).toBe(0);
+  // "a" ends at 700 and is read until less than 150 of it is left, as `KeepPlace` has it.
+  expect([0, 549, 550, 1149, 1150, 5000].map(y => heights.reading(data, y))).toEqual(["a", "a", "b", "b", "c", null]);
 });
 
 it("remembers the last 40 photos by car and by the photo's own mark", () => {

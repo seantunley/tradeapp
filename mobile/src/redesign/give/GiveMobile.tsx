@@ -1,7 +1,7 @@
 /** Give cover on a phone: the browser, the installed web app and the native apps share this list (#1673). */
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useIsFocused } from "expo-router";
-import { Image, type LayoutChangeEvent, Modal, Platform, Pressable, SectionList, StyleSheet, Text, View, type ViewToken } from "react-native";
+import { Image, type LayoutChangeEvent, Modal, Platform, Pressable, SectionList, StyleSheet, Text, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ToastHost } from "@/src/components/feedback/ToastHost";
@@ -224,19 +224,6 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
   const filtered = g.on > 0;
   const sections = useMemo(() => [{ key: "cars", data: filtered ? [SAVE, ...g.res] : g.res }], [g.res, filtered]);
 
-  // A refresh keeps the car being read while it is still in the list: the open one, else the first on screen.
-  const { reading } = g;
-  const first = useRef<string | null>(null);
-  const openId = useRef<string | null>(null);
-  useLayoutEffect(() => {
-    openId.current = detail?.id ?? null;
-    reading?.(openId.current ?? first.current);
-  }, [detail?.id, reading]);
-  const onScreen = useCallback(({ viewableItems }: { viewableItems: ViewToken<GiveCar>[] }) => {
-    first.current = viewableItems.find(v => v.index != null && v.item !== SAVE)?.item.id ?? null;
-    reading?.(openId.current ?? first.current);
-  }, [reading]);
-
   const list = useRef<SectionList<GiveCar>>(null);
   const place = useRef(0);
   // `head`: what scrolls away above the search. The list is never shorter than that and the screen together, so the
@@ -244,12 +231,31 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
   const [size, setSize] = useState({ screen: 0, head: 0 });
   const shown = JSON.stringify([g.savedOnly ? "saved" : g.tab, g.manual ? g.sort : null, g.f]);
   const was = useRef(shown);
+  const first = useRef<string | null>(null);
   useLayoutEffect(() => {
     if (was.current === shown) return;
     was.current = shown;
+    first.current = null;
     // Another list starts at its first car, with the search in view if it was.
-    if (place.current > size.head) list.current?.getScrollResponder()?.scrollTo({ y: size.head, animated: false });
+    if (place.current <= size.head) return;
+    place.current = size.head;
+    list.current?.getScrollResponder()?.scrollTo({ y: size.head, animated: false });
   }, [shown, size.head]);
+
+  // A refresh keeps the car being read while it is still in the list: the open one, else the first on screen.
+  const { reading } = g;
+  const openId = useRef<string | null>(null);
+  const look = useCallback(() => {
+    const row = heights.reading(sections[0].data, place.current);
+    first.current = row === SAVE.id ? ids[0] ?? null : row;
+    reading?.(openId.current ?? first.current);
+  }, [heights, ids, reading, sections]);
+  useLayoutEffect(() => {
+    openId.current = detail?.id ?? null;
+    // After a refresh the car is put back in its place, so it is still the one being read.
+    if (first.current && ids.includes(first.current)) reading?.(openId.current ?? first.current);
+    else look();
+  }, [detail?.id, ids, look, reading]);
 
   const open: OpenCar = useCallback((c, target) => {
     if (openId.current) return;
@@ -285,10 +291,8 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
           windowSize={screensAhead()}
           maintainVisibleContentPosition={{ minIndexForVisible: 1 }}
           scrollEventThrottle={32}
-          onScroll={e => { place.current = e.nativeEvent.contentOffset.y; }}
+          onScroll={e => { place.current = e.nativeEvent.contentOffset.y; look(); }}
           onLayout={({ nativeEvent: { layout } }) => setSize(old => ({ ...old, screen: layout.height }))}
-          onViewableItemsChanged={onScreen}
-          viewabilityConfig={VISIBLE}
           onEndReachedThreshold={1}
           onEndReached={() => { if (g.more && !g.fetching && !g.pageError) void g.loadMore(); }}
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 6, minHeight: size.screen + size.head }}
@@ -369,8 +373,6 @@ const SAVE: GiveCar = { id: "save-this-search" };
 
 /** Chrome's own way of keeping the place also brings an old one back when search results arrive. `KeepPlace` does it. */
 const OWN_PLACE = Platform.OS === "web" ? { overflowAnchor: "none" } as object : undefined;
-
-const VISIBLE = { itemVisiblePercentThreshold: 50 };
 
 const s = StyleSheet.create({
   tab: { flexShrink: 1, justifyContent: "center", minHeight: 44, borderBottomWidth: 3 },

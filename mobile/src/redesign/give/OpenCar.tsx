@@ -43,6 +43,9 @@ function SlowPhoto({ style }: { style: TextStyle[] }) {
     accessibilityLiveRegion="polite" testID="photo-pending">Loading…</Text> : null;
 }
 
+/** A browser leaves sideways touches to the swipe, and keeps scrolling and pinching for itself. */
+const SWIPE = Platform.OS === "web" ? { touchAction: "pan-y pinch-zoom" } as object : undefined;
+
 // A mouse that dragged the photo also clicks it when it is let go. That click is part of the swipe.
 let swipedAt = 0;
 
@@ -85,7 +88,7 @@ export function Gallery({ sub, photos, selection, title, height, aspectRatio = 2
   sub?: any; photos?: ReturnType<typeof vehiclePhotos>; title: string; height?: number; aspectRatio?: number; fill?: boolean; thumbs?: boolean; flat?: boolean;
   preview?: { open: boolean; setOpen: (open: boolean) => void; arrowsOnPhoto?: boolean };
 }) {
-  const box = [s.photo, height == null ? { aspectRatio } : { height }, fill && s.grow, flat && { borderRadius: 0 }, swipe && s.swipe];
+  const box = [s.photo, height == null ? { aspectRatio } : { height }, fill && s.grow, flat && { borderRadius: 0 }, swipe && SWIPE];
   const list = photos ?? vehiclePhotos(sub?.photos);
   const localSelection = useState(0);
   const [i, setI] = selection ?? localSelection;
@@ -284,7 +287,6 @@ const s = StyleSheet.create({
   slowLarge: { top: 10, bottom: "auto" },
   slowPhoto: { left: "auto", right: 10 },
   detailCount: { top: "auto", bottom: 9, fontSize: 15, lineHeight: 20 },
-  swipe: { ...(Platform.OS === "web" ? { touchAction: "pan-y pinch-zoom" } as object : null) },
   swipeCount: { position: "absolute", right: 12, bottom: 12, minHeight: 28 },
   previewThumbOn: { borderColor: C.green, opacity: 1 },
   zoom: { position: "absolute", top: 8, right: 8, width: 30, height: 30, borderRadius: 7, backgroundColor: C.veil, alignItems: "center", justifyContent: "center" },
