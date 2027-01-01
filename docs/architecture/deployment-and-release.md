@@ -941,6 +941,8 @@ To withdraw a tool, switch it off in AVA with a reason and check the audit entry
 
 The independent S3 static recovery copy intentionally retains `microphone=()` in `infrastructure/web-recovery/site.yaml`. In recovery mode the voice guide is unavailable, shows the microphone permission message, and the ordinary manual inspection remains available. Do not relax the recovery policy as part of this development-only fix.
 
-## AutoTrader history during an outage (#1669)
+## AutoTrader release checks and rollback (#1669)
 
 For an approved development rollout, compare a 2015 petrol automatic Range Rover Sport and a 2019 petrol automatic T-Cross. Check that the API and worker revisions match and the dealer build displays history only after a failed live read. Test an expired record and a live result. Roll back the worker, API and dealer build together if historical prices enter live summaries. Existing clients ignore the optional history fields.
+
+Before promotion, run the live listings tests and verify the chosen provider access and retention scope. Set `AUTOTRADER_FIRST_PAGE_ONLY=1` only on the intended market worker for the restricted rollout. Confirm a refused first page leaves the live median empty, the detail view shows each last-seen time in SAST and an unrelated dealership cannot use the request to read a restricted submission. Removing the flag restores the normal page limit after a worker restart. No Redis flush or database migration is required.
