@@ -1106,9 +1106,11 @@ def _own_first(have: dict, got: dict) -> dict:
     urls = {x["url"] for x in have["listings"]}
     rows = [*have["listings"], *(x for x in got["listings"] if x["url"] not in urls)]
     first, last = have["criteria"], got["criteria"]
+    # Older first reads omit the total. Only an explicit null marks a limited sample.
+    total = got.get("total_on_site")
+    limited = have.get("total_on_site", total) is None or total is None
     out = {**got, "listings": rows, "fetched_at": min(have["fetched_at"], got["fetched_at"]),
-           "total_on_site": (None if have["total_on_site"] is None or got["total_on_site"] is None
-                             else max(got["total_on_site"], len(rows))),
+           "total_on_site": None if limited else max(total, len(rows)),
            "criteria": {**last, "year_from": min(first["year_from"], last["year_from"]),
                         "year_to": max(first["year_to"], last["year_to"])}}
     if have.get("older_observation"):
