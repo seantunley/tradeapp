@@ -5,31 +5,31 @@
 asyncpg==0.32.0          # PostgreSQL driver (docstore)
 redis==8.2.1             # Shared coordination, only connected when configured
 pymongo==4.20.3          # bson / ObjectId and error types only (no MongoDB connection)
-fastapi>=0.168.3
-starlette>=1.3.1
+fastapi>=0.170.3
+starlette>=1.11.2
 uvicorn>=0.58.0
 pydantic==2.14.4
 email-validator==2.4.0   # pydantic EmailStr
-python-multipart==0.0.36 # file uploads
-python-dotenv==1.2.4
+python-multipart==0.0.37 # file uploads
+python-dotenv==1.2.5
 PyJWT==2.15.1
 bcrypt==5.1.0
-webauthn==3.0.1          # passkeys (Duo Labs py_webauthn)
+webauthn==3.1.0          # passkeys (Duo Labs py_webauthn)
 segno==1.6.6             # QR code for the authenticator set-up (pure Python, no dependencies)
 httpx==0.29.0
 h2==4.4.1                # HTTP/2 for Apple push (APNs)
 http-ece==1.2.3          # web push payload encryption (RFC 8291, #178)
-openai==3.73.0
-anthropic==2.22.0       # Claude, the "anthropic_api" AI provider (services/anthropic_client.py)
-google-genai==3.11.1
-reportlab==5.1.3
+openai==3.76.1
+anthropic==2.25.0       # Claude, the "anthropic_api" AI provider (services/anthropic_client.py)
+google-genai==3.12.0
+reportlab==5.2.0
 pyhanko==0.38.2          # PDF digital signatures: the seal on the Trust Report (core/pdf_seal.py, #489)
 pillow==13.0.0
 pdfplumber==0.11.11
 openpyxl==3.1.5
 zxing-cpp==3.1.1         # licence-disc barcodes; 3.2.x fails a licence-disc rescue decode (#1256)
-playwright==1.66.0       # JLR service-history scraper
-botocore==1.45.3        # private file storage on Cloudflare R2 over its S3 API (core/r2.py, #148)
+playwright==1.66.1       # JLR service-history scraper
+botocore==1.45.9        # private file storage on Cloudflare R2 over its S3 API (core/r2.py, #148)
 
 # Security floors for transitive dependencies (pip-audit findings, PR #32 review R32-14).
 certifi>=2026.10.18
