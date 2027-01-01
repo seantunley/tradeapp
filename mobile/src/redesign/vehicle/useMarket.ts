@@ -16,9 +16,9 @@ export const SITES = LISTING_ORDER.map(site => ({ site, label: SITE_META[site].l
 export type SiteSummary = {
   site: ListingsSite; label: string; price: number | null; count: number | null; unstated?: number | null;
   close?: number | null; similar?: number | null; other?: { n: number; from: number; to: number } | null; year?: number | null;
-  loading: boolean; savedAt?: string;
+  loading: boolean; historyCount?: number; savedAt?: string;
 };
-type Found = { savedAt?: string; price: number | null; count: number | null; unstated: number | null; close: number | null; similar: number | null;
+type Found = { historyCount?: number; savedAt?: string; price: number | null; count: number | null; unstated: number | null; close: number | null; similar: number | null;
   other: { n: number; from: number; to: number } | null; year: number | null };
 
 /** A site's count as a car card says it: "3 exact matches", or "0 exact · 16 close" when none is exact but some
@@ -108,6 +108,11 @@ export function useMarket(sub: any, enabled: boolean): SiteSummary[] {
       readCard(`/api/live-listings?${qs}&card=1${compact}`, key, generation, signal)
         .then((r: any) => {
           if (signal.aborted || generation !== authGeneration()) return;
+          if (site === "autotrader" && r?.status === "unavailable" && Number.isInteger(r.history_count) && r.history_count > 0) {
+            put(site, { historyCount: r.history_count, price: null, count: null, unstated: null,
+              close: null, similar: null, other: null, year: null });
+            return;
+          }
           const age = r?.older_observation && Number.isFinite(r.fetched_at)
             ? { savedAt: sastLocaleString(r.fetched_at * 1000, "en-ZA", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) } : {};
           if (r?.status === "ok" && r.figures?.year === Number(carYear) && compact) {
