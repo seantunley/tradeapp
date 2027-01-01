@@ -56,6 +56,37 @@ All six dealer integration fields are configured on the API alone. Refresh the p
 3. **Decline** and **Needs information** send nothing while email is paused. Staff contact the applicant directly through the approved private support channel. Record the decision and any outstanding question on the application.
 4. **Keep email paused on Cape Town development.** [`notifications.ready("email")`](../../backend/notifications/__init__.py) checks settings without evaluating the recipient. Turning email on for the single mailbox could make [Accept](../../backend/routes/onboarding.py) hide the password and queue a welcome message the final recipient check refuses. Before resuming, either make readiness account for applicant delivery or obtain approval for real applicant delivery and verify the complete flow. Check **Notifications → Delivery log** if a welcome message was queued. Never readdress a welcome message to the test mailbox or replay the copied queue.
 
+## AutoTrader development route
+
+The [market link renderer](../../infrastructure/aws-development/autotrader/render.py) builds a candidate for one AWS development backend. The [relay](../../infrastructure/aws-development/autotrader/relay.cfg) permits only the AutoTrader web hostname on port 443. That hostname includes detail pages as well as searches. TLS keeps the request path inside the worker-to-site connection. Images and all other sites retain their existing paths. The public website and inbound Cloudflare routes are independent.
+
+```mermaid
+flowchart TD
+  Queue["AWS market queue and limits"] --> Worker["AWS worker verifies the site certificate"]
+  Worker --> Link["Private AWS market link"]
+  Link -->|AutoTrader web traffic inside mutual TLS| Relay["Dedicated Railway relay"]
+  Relay -->|Original TLS stream| Provider["www.autotrader.co.za"]
+  Link -->|Separate existing paths| Other["Images and other approved hosts"]
+```
+
+**Default state.** The direct route remains installed until an approved cutover. Do not alternate routes on refusal. A provider pause applies across searches. The relay has no queue or application credentials, is limited to eight upstream connections and never retries a failed connection. Each new connection adds a handshake and inter-region transit. Budget for the running replica and traffic in both hosting accounts. Reuse the worker's existing connection pool.
+
+**Isolated evidence on 1 January 2027 (SAST).** At 17:29:35 the same T-Cross filters yielded HTTP 503 over the AWS path and HTTP 200 with 17 model/year matches from Railway. This does not establish why the provider responded differently. At 17:45 the development worker used a temporary authenticated listener on a separate port, the normal queue limits and a one-page cap. The two live responses yielded 17 of 17 T-Cross and 5 of 5 Range Rover Sport results. All were unique, priced and matched the model, year, petrol and automatic filters. There was no provider pause. This test did not exercise pagination, trim matching or the dealer UI. It did not change the installed route.
+
+### Prepare and verify
+
+1. From `infrastructure/aws-development/autotrader` run `python3 -m unittest -v test_render`. On an isolated Linux Docker runner with the pinned image already present, run `sh smoke.sh` with network namespace access. This tests a local TLS origin with no external network.
+2. Generate the two identities separately with [identity.sh](../../infrastructure/aws-development/autotrader/identity.sh). Use `sh identity.sh client "$NEW_CLIENT_DIR"` on the development host and `sh identity.sh server "$NEW_SERVER_DIR"` in the secure provisioning environment. The test default is seven days. For sustained development append `90` to each command and check both certificates daily with `openssl x509 -checkend 1209600 -noout -in "$CERT"`. Rotate both identities during a drained window before the last fourteen days. Use fresh private directories on memory-backed storage. The public certificates are the only files exchanged between the two sides. Verify fingerprints over a trusted channel. See the [configuration register](../architecture/configuration-register.md#optional-autotrader-development-route-1672).
+3. For an approved test or release, deploy the [Dockerfile](../../infrastructure/aws-development/autotrader/Dockerfile) with its own directory as build context, one replica and service-scoped runtime variables. Use one Railway TCP proxy to port 8443 with TLS passed through. Do not provision an HTTP domain. Verify the proxy address and port with the service owner. Restrict AWS outbound access to the approved IPv4 address and assigned port. Record the security group rule ID. If DNS changes, stop and reconcile the exact rule before resuming.
+4. Copy the public server certificate beside the AWS client identity. Make the directory owned by the pinned link user (UID 99), mode 0700, with files mode 0600. Generate a distinct candidate using `python3 render.py "$BASELINE" "$RAILWAY_ENDPOINT" "$CANDIDATE"`. Compare with the deployed baseline. Only `dest0` may change. Mount the credentials directory read-only at `/run/at`. Validate with `haproxy -c -f` against the mounted candidate, using the same image and DNS as the current link. Refuse a missing, expired or mismatched certificate.
+5. Test through a separate private listener restricted to the diagnostic worker. Check both TLS identities, current pause, listing count, distinct links, prices, year, fuel, transmission and model. Never log the search URL, individual adverts or dealer identifiers. A 200 response alone cannot establish success. Stop on denial and honour the shared cooldown. Compare both example vehicles in the dealer view after an approved release.
+
+### Deployment and rollback
+
+Drain the development worker before replacing the market link. Keep its original image, addresses, network attachments, capability drops, read-only root and original config for rollback. Mount the candidate in place of the original config and add the dedicated read-only identity directory. Start only one link at the normal address. Verify the expected port, queue health, other providers' routing and successful authenticated connections before reopening work. Monitor relay TCP connect time, bytes and termination state alongside the worker's HTTP outcome. Relay logs cannot identify the provider's HTTP status inside TLS.
+
+For failure or expiry, drain and restore the saved link configuration without the credential mount. Verify the original route and honour any outstanding pause. Remove the dedicated outbound rule, TCP proxy and relay when retired. Verify all three removals before destroying the temporary identities. Keep the AWS queue and history in place.
+
 ## Disposition of the 51 inherited application settings
 
 The web build has its own settings. `EXPO_PUBLIC_APP_ECONOMY_MODE=true` matches the development API's `APP_ECONOMY_MODE=true`. Use Refresh for manual NOC updates. The independent backup timer and GitHub uptime checks continue even when nobody is viewing a dashboard. Turn both economy switches off for commercial production.

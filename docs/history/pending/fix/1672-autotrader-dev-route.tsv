@@ -1,0 +1,2 @@
+docs/modules/aws-development.md	| 2027-01-01 | {version} | Document the optional AutoTrader route, isolated results and rollback (#1672). |
+docs/architecture/configuration-register.md	| 2027-01-01 | {version} | Record separate link and relay identities and public trust anchors (#1672). |
