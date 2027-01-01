@@ -4,6 +4,14 @@ version: 2
 # Routine bumps are grouped into ONE weekly PR per ecosystem so they get reviewed, not muted.
 # Majors of packages that must move together arrive as one PR per family, never half a family.
 updates:
+  - package-ecosystem: docker
+    directory: /infrastructure/aws-development/autotrader
+    schedule:
+      interval: weekly
+    labels: [dependencies, backend]
+    commit-message:
+      prefix: "chore(deps)"
+
   # ---- Backend (FastAPI) ----
   - package-ecosystem: pip
     directory: /backend

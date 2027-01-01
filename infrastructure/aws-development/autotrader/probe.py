@@ -49,6 +49,13 @@ if __name__ == "__main__":
             break
         except ConnectionRefusedError:
             time.sleep(0.05)
+    # A stalled client must release its slot before the normal 45-second traffic timeout.
+    with socket.create_connection(("127.0.0.1", 8443), timeout=8) as idle:
+        try:
+            if idle.recv(1):
+                raise AssertionError("unexpected response before TLS")
+        except ConnectionResetError:
+            pass  # silent-ok: a reset also releases the idle slot
     allowed = threading.Event()
     thread = threading.Thread(target=receive)
     thread.start()

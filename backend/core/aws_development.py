@@ -85,6 +85,9 @@ def evidence(now=None):
                 "kit_verified", "railway_verified"):
         if type(x.get(key)) is bool:
             out[key] = x[key]
+    if "relay_client" in x or "relay_server" in x:
+        for field in ("relay_client", "relay_server"):
+            out[field] = x.get(field) is True
     return out
 
 
@@ -94,6 +97,7 @@ def monitor_ok(now=None):
     doc = evidence(now)
     required = (key for key in HEALTH if key != "lago" or billing_config.enabled())
     return (all(doc.get(k) is True for k in (*required, "matched", "db_backup", "ops_backup"))
+            and all(doc.get(k, True) for k in ("relay_client", "relay_server"))
             and all(doc.get(k) is False for k in ("last_failed", "restore_failed"))
             and "copy" in doc and 0 <= now - doc["copy"] < 26 * 3600
             and "restore" in doc and 0 <= now - doc["restore"] < DRILL_MAX_AGE)
