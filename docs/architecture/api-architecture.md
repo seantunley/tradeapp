@@ -1234,6 +1234,14 @@ The administrator's `GET /api/operations/security/wall` includes `current.verifi
 - **`POST /api/submissions/{id}/market-analysis`** and **`/ad-blurb`** answer 409 while the same result is being made for the car, before any paid call.
 - **`GET /api/admin/report-orders`** is removed. No screen called it.
 
+## Limited Cars.co.za results (#1677)
+
+The authenticated [Market endpoint](../../backend/routes/live_listings.py) keeps the same request parameters for every reader. A client requesting `source=carscoza` can send Land Rover and Range Rover with a derivative starting with the separate word Sport. The route uses Range Rover Sport for both the live request and the saved recheck. Access to any supplied submission is still checked on each request. The third-party credential and spending controls belong to the worker. Clients cannot choose a provider or pass a dataset or callback address.
+
+For a successful [capped search](../../backend/services/cars_apify.py), `total_on_site` is null on both the tile and the full answer. The total available on the site is unknown. A full answer uses the length of `listings` for the number shown. The field `read` describes the individual read before the common vehicle filters and may differ from the merged length after widening. The site total remains unknown when the answer combines more than one range. A compact tile uses its existing `figures` projection and never prices a different year as the subject vehicle.
+
+A successful sample may include a validated thumbnail, the original advert link and known specifications. A missing image leaves the photo empty. Dealer contact details, provider requests and raw responses stay out of the API. Only a confirmed empty read can represent an empty supplier dataset. Expired budgets, malformed responses, failed jobs and unconfirmed empty responses follow the existing unavailable flow, with the prefilled public search link. Polling and partial delivery use the existing pending response. See [contract tests](../../backend/tests_docstore/test_cars_apify.py).
+
 ## Own year first in live listings (#1483)
 
 GET /api/live-listings accepts `car_year`, the car's own year. With `card=1`, the tile's `card_year` serves the same purpose. When the car's year lies inside a range of production years, [search_own_year_first](../../backend/services/live_listings.py) searches that year first. It searches the whole range only when neither that year nor the years beside it (below) have an exact advert, so "exact in other years" still works. A poll repeats the first read and starts or joins the next. A request without a car year, a one-year range or a year outside the range searches as before. The search saved for the daily recheck is the one read first (`own_year`).

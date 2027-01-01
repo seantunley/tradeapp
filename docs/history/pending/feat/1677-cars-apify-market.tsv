@@ -2,3 +2,4 @@ docs/architecture/integrations-architecture.md	| 2027-01-01 | {version} | Docume
 docs/architecture/configuration-register.md	| 2027-01-01 | {version} | Register the worker-only Cars.co.za settings (#1677). |
 docs/architecture/deployment-and-release.md	| 2027-01-01 | {version} | Describe Cars.co.za activation, verification and rollback (#1677). |
 docs/architecture/frontend-architecture.md	| 2027-01-01 | {version} | Explain capped Market results and Range Rover Sport naming (#1677). |
+docs/architecture/api-architecture.md	| 2027-01-01 | {version} | Explain unknown site totals and Cars.co.za request and response handling (#1677). |
