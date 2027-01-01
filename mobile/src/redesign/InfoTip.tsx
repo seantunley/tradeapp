@@ -44,9 +44,10 @@ export function placeTip(at: { x: number; y: number; w: number; h: number }, win
 type Spot = { width: number; left: number; below: boolean };
 
 /** `below`: always opens under the ⓘ, for one at the top edge of a clipped block such as a table heading (#726).
- *  `start`: opens from the ⓘ rightwards, for one near the left edge of a clipped card (the car page's trade value). */
-export function InfoTip({ label, text, testID, below = false, start = false }: {
-  label: string; text: string; testID?: string; below?: boolean; start?: boolean;
+ *  `start`: opens from the ⓘ rightwards, for one near the left edge of a clipped card (the car page's trade value).
+ *  `children`: what to press instead of the ⓘ, in its own `style` (the figures above the phone car page's bar). */
+export function InfoTip({ label, text, testID, below = false, start = false, style, children }: {
+  label: string; text: string; testID?: string; below?: boolean; start?: boolean; style?: ViewStyle; children?: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const scale = useContext(PageScale);
@@ -76,11 +77,11 @@ export function InfoTip({ label, text, testID, below = false, start = false }: {
     <Pressable ref={ref} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={text} testID={testID}
       {...NO_LABEL_BUBBLE}
       onHoverIn={reveal} onHoverOut={hide} onFocus={reveal} onBlur={hide}
-      onPress={press} style={[s.trigger, { minWidth: size, minHeight: size, ...SOLID }]}>
-      <InfoIcon active={open} />
+      onPress={press} style={[s.trigger, { minWidth: size, minHeight: size, ...SOLID }, style]}>
+      {children ?? <InfoIcon active={open} />}
       {open ? (
         <Text role="tooltip" testID={testID ? `${testID}-text` : undefined}
-          style={[s.tip, { width: spot.width, left: spot.left }, spot.below ? { top: size + GAP } : { bottom: size + GAP }, TYPE.textXs, body(400)]}>
+          style={[s.tip, { width: spot.width, left: spot.left }, spot.below ? { top: "100%", marginTop: GAP } : { bottom: "100%", marginBottom: GAP }, TYPE.textXs, body(400)]}>
           {text}
         </Text>
       ) : null}

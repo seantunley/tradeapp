@@ -25,6 +25,7 @@ jest.mock("react-native-safe-area-context", () => {
 jest.mock("expo-router", () => {
   const { useEffect } = jest.requireActual<typeof import("react")>("react");
   return {
+    useIsFocused: () => true, usePathname: () => "/",
     useRouter: () => ({ push: jest.fn(), back: jest.fn(), replace: jest.fn() }),
     useLocalSearchParams: () => ({}),
     useFocusEffect: (fn: () => void | (() => void)) => { useEffect(fn, [fn]); },
@@ -35,8 +36,8 @@ jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src
 import { FEED_DAYS, MAX_FEED_DAYS } from "@/src/redesign/carStatus";
 import { ESTIMATE_LINE } from "@/src/features/vehicle/tuAnswer";
 import { COVERS_TIP, FEED_TIP, MATCH_TIP, RETAIL_TIP, TRADE_TIP, valueTip, type TermTip } from "@/src/redesign/keyTerms";
-import { TradeFigures } from "@/src/redesign/give/AppControls";
 import { ReferenceValues } from "@/src/redesign/give/CoverBox";
+import { CoverCar } from "@/src/redesign/give/CoverCar";
 import { DTable } from "@/src/redesign/Table";
 
 const { HistoryRedesign } = require("@/src/redesign/history/HistoryRedesign");
@@ -151,13 +152,21 @@ describe("the cover card and the phone's figures", () => {
     expect(screen.queryByText(TRADE_TIP.text)).toBeNull();
   });
 
-  it("the phone's car Details explain Trade and Retail; the three-figure feed card has no room and shows none", async () => {
-    const car = { id: "c1", tu_values_trade: 200000, tu_values_retail: 240000, open_cover_count: 3 } as never;
-    await render(<TradeFigures car={car} />);
-    await opensOnPress(TRADE_TIP);
-    await opensOnPress(RETAIL_TIP);
-    await render(<TradeFigures car={car} count />);
-    for (const tip of [TRADE_TIP, RETAIL_TIP, COVERS_TIP]) expect(screen.queryByTestId(tip.testID)).toBeNull();
+  it("the phone's car page explains trade, retail and the time left when each figure is pressed (#1673)", async () => {
+    mockDesk = false;
+    mockApi.mockImplementation(async path => path === "/api/cover/submissions/c1"
+      ? { submission: { id: "c1", tu_values_trade: 200000, tu_values_retail: 240000 }, can_place_cover: true } : {});
+    await render(<CoverCar id="c1" opening="c1" queue={["c1"]} />);
+    await screen.findByTestId("car-figures");
+    for (const tip of [TRADE_TIP, RETAIL_TIP, FEED_TIP]) {
+      const figure = screen.getByTestId(tip.testID);
+      expect(figure.props.accessibilityHint).toBe(tip.text);
+      expect(figure.props.accessibilityLabel).toContain(tip.label); // its value too, for a screen reader
+      await fireEvent.press(figure);
+      expect(screen.getByText(tip.text)).toBeTruthy();
+      await fireEvent.press(figure);
+      expect(screen.queryByText(tip.text)).toBeNull();
+    }
   });
 });
 

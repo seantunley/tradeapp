@@ -7,6 +7,8 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React from "react";
 
+import { look, ROOM } from "./giveList";
+
 const PAGE = 3;
 let mockWidth = 1440;
 /** Everything on screen that watches for changes: the list, and the car being priced. */
@@ -17,6 +19,8 @@ let mockVersion = "aa.01";
 let mockSent: { path: string; method: string; body: any }[] = [];
 /** Holds the answer to a look-up by id until it is called. */
 let mockHold: Promise<void> | null = null;
+/** The next page can't be read. */
+let mockFail = false;
 
 const mockCar = (id: string) => ({ id, make_name: "VW", model_name: id, reference: `TA-${id}`, can_place_cover: true });
 async function mockServer(path: string, init?: { method?: string; body?: string }) {
@@ -34,7 +38,8 @@ async function mockServer(path: string, init?: { method?: string; body?: string 
   };
   if (url.pathname === "/api/cover/submissions") {
     if (url.searchParams.has("car") && mockHold) await mockHold;
-    return list(mockQueue);
+    if (url.searchParams.has("start") && mockFail) throw new Error("No connection");
+    return list(url.searchParams.get("sort_key") === "km" ? [...mockQueue].reverse() : mockQueue);
   }
   if (url.pathname === "/api/cover/mine" || url.pathname === "/api/cover/declined-submissions") return list([]);
   if (url.pathname === "/api/cover/thumbnails") return { submissions: [] };
@@ -75,6 +80,8 @@ jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
 
 const { GiveRedesign } = require("@/src/redesign/give/GiveRedesign");
 
+const lists = () => mockSent.filter(r => r.path.startsWith("/api/cover/submissions?") && !r.path.includes("&car=")).map(r => r.path);
+
 const lookups = () => mockSent.filter(r => r.path.includes("&car=")).map(r => new URL("https://app.test" + r.path).searchParams.get("car"));
 const covers = () => mockSent.filter(r => r.method === "POST" && r.path.endsWith("/covers"));
 /** Another dealer's change: the list as it is from now on. */
@@ -92,43 +99,98 @@ beforeEach(async () => {
   mockVersion = "aa.01";
   mockSent = [];
   mockHold = null;
+  mockFail = false;
 });
 
-describe("the phone's feed", () => {
+describe("the phone's list", () => {
   /** Six of seven cars read, the dealer at the sixth. */
   async function atF() {
     mockWidth = 390;
     await render(<GiveRedesign />);
     await waitFor(() => expect(screen.getByTestId("card-a")).toBeTruthy());
-    for (const id of ["b", "c", "d", "e", "f"]) {
-      await fireEvent.press(screen.getByTestId("cover-next"));
-      await waitFor(() => expect(screen.getByTestId(`card-${id}`)).toBeTruthy());
-    }
+    await look();
+    await fireEvent.press(screen.getByTestId("give-more"));
+    await look(5 * ROOM, 800);
+    expect(screen.getByTestId("card-f")).toBeTruthy();
     expect(lookups()).toEqual([]);
   }
 
-  it("keeps the card when one car came in and another left", async () => {
+  it("keeps the car when one came in and another left", async () => {
     await atF();
     hold();
     await change(["new", "a", "b", "c", "d", "e", "f"], "aa.02");
     await waitFor(() => expect(lookups()).toEqual(["f"]));
     expect(screen.getByTestId("card-f")).toBeTruthy();
     await act(async () => release());
+    await look(5 * ROOM, 800);
     expect(screen.getByTestId("card-f")).toBeTruthy();
-    await fireEvent.press(screen.getByTestId("cover-prev"));
     expect(screen.getByTestId("card-e")).toBeTruthy();
     expect(lookups()).toEqual(["f"]);
   });
 
-  it("moves on only when the car really left", async () => {
+  it("keeps the first of two cars when a short screen shows half of each", async () => {
+    mockWidth = 390;
+    await render(<GiveRedesign />);
+    await waitFor(() => expect(screen.getByTestId("card-a")).toBeTruthy());
+    await look(ROOM - 230, 460); // 230 of "a", then 230 of "b"
+    await change(["x", "y", "z", "a", "b", "c", "d"], "aa.02"); // both are past the page that is read again
+    await waitFor(() => expect(lookups()).toEqual(["a"]));
+    await look(0, 3000);
+    expect(screen.getByTestId("card-a")).toBeTruthy();
+  });
+
+  it("drops it only when the car really left", async () => {
     await atF();
     hold();
     await change(["new", "a", "b", "c", "d", "e", "g"], "aa.02");
     await waitFor(() => expect(lookups()).toEqual(["f"]));
-    expect(screen.getByTestId("card-f")).toBeTruthy(); // not swapped before it is known
+    expect(screen.getByTestId("card-f")).toBeTruthy(); // not taken away before it is known
     await act(async () => release());
     await waitFor(() => expect(screen.queryByTestId("card-f")).toBeNull());
     expect(screen.getByTestId("card-e")).toBeTruthy();
+  });
+
+  it("asks the server for the order the dealer picked, and for its own order again", async () => {
+    await atF();
+    const order = () => new URL("https://app.test" + lists().at(-1)).searchParams;
+    expect([order().get("sort_key"), order().get("auto_sort")]).toEqual([null, null]);
+    expect(screen.getByTestId("open-sort")).toHaveTextContent(/Newest first/);
+    await fireEvent.press(screen.getByTestId("open-sort"));
+    await fireEvent.press(screen.getByText("Lowest mileage"));
+    await waitFor(() => expect([order().get("sort_key"), order().get("sort_dir")]).toEqual(["km", "1"]));
+    expect(order().get("start")).toBeNull(); // from its first page
+    await look(0, 800);
+    expect(screen.getByTestId("card-g")).toBeTruthy();
+    expect(screen.queryByTestId("card-a")).toBeNull();
+    expect(screen.queryByTestId("give-sort")).toBeNull();
+    expect(screen.getByTestId("open-sort")).toHaveTextContent(/Lowest mileage/);
+    await fireEvent.press(screen.getByTestId("open-sort"));
+    const asked = lists().length;
+    await fireEvent.press(screen.getByText("Newest first"));
+    await look(0, 800);
+    expect(screen.getByTestId("card-a")).toBeTruthy();
+    expect(screen.queryByTestId("card-g")).toBeNull();
+    expect(lists()).toHaveLength(asked); // its first page is still here
+  });
+
+  it("loads the next page once as the end comes near, and waits for a press after a failed one", async () => {
+    mockWidth = 390;
+    await render(<GiveRedesign />);
+    await waitFor(() => expect(screen.getByTestId("card-a")).toBeTruthy());
+    const pages = () => lists().filter(path => path.includes("start=3")).length;
+    const nearEnd = { contentSize: 3 * ROOM };
+    expect(pages()).toBe(0);
+    mockFail = true;
+    await look(ROOM, 800, nearEnd.contentSize);
+    await waitFor(() => expect(screen.getByText("Try again")).toBeTruthy());
+    expect(pages()).toBe(1);
+    await look(ROOM + 40, 800, nearEnd.contentSize);
+    expect(pages()).toBe(1); // not again by itself
+    mockFail = false;
+    await fireEvent.press(screen.getByTestId("give-more"));
+    await look(ROOM, 4000);
+    await waitFor(() => expect(screen.getByTestId("card-f")).toBeTruthy());
+    expect(pages()).toBe(2);
   });
 
   it("keeps a typed price with its own car", async () => {

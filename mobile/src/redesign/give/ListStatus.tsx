@@ -8,7 +8,8 @@ import { useTokens } from "../tokens";
 import { Btn } from "../ui";
 import type { Give } from "./useGiveCover";
 
-export function ListStatus({ g, headerRefresh }: { g: Give; headerRefresh?: boolean }) {
+/** `endless`: the phone's list loads more as it is scrolled and counts its cars beside the search. */
+export function ListStatus({ g, headerRefresh, endless }: { g: Give; headerRefresh?: boolean; endless?: boolean }) {
   const t = useTokens();
   const line = (text: string, testID: string, color = t.muted) => <Text testID={testID} style={[body(400), s.l13, { color }]}>{text}</Text>;
   return (
@@ -20,14 +21,14 @@ export function ListStatus({ g, headerRefresh }: { g: Give; headerRefresh?: bool
           <Btn label="Retry" size={13} onPress={g.retry} testID="give-retry" />
         </View>
       ) : null}
-      {g.more ? (
+      {g.more && !endless ? (
         <View style={s.row} testID="give-pages">
           {line(g.pageError ?? (g.remote ? `Showing ${g.res.length} of ${g.total} cars.` :
             g.on ? "Filters apply to loaded cars. More are available." : "More cars available."), "give-page-note")}
           <Btn label={g.fetching ? "Loading…" : "Load more"} disabled={g.fetching} kind="link" size={13} onPress={g.loadMore} testID="give-more" />
         </View>
       ) : null}
-      {g.remote && g.hasData && !g.more && g.on ? line(g.countLine, "give-result-count") : null}
+      {!endless && g.remote && g.hasData && !g.more && g.on ? line(g.countLine, "give-result-count") : null}
       {g.cut ? line(g.personalised ? `Showing up to ${g.cut} cars in preference order, plus cars returned for another price. More cars are available.` : `Showing the newest ${g.cut} only. There are more than the list can hold.`, "give-cut") : null}
       {g.unavailable.length ? (
         <View style={s.row} testID="give-saved-gone">

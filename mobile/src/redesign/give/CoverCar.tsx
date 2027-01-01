@@ -23,7 +23,6 @@ import { phoneMotion } from "../phoneMotion";
 import { body, TYPE } from "../fonts";
 import { Page } from "../Page";
 import { phone, PhoneHeader } from "../Phone";
-import { DetailIdentity } from "./AppControls";
 import { Sheet } from "../Sheet";
 import { AppDetail, type FeedOpening } from "./AppDetail";
 import { C, HOME, LAYOUT, useDesk } from "../tokens";
@@ -40,15 +39,14 @@ import { useSavedCars } from "./useSavedCars";
 
 const sand = [TYPE.textSm, { color: C.sand }];
 
-// The prepared neighbour is never a visible detail page. Reuse only the decoded
-// thumbnail as a poster in the authorised gallery.
+// The prepared neighbour is never a visible detail page: only its photo is drawn, as the poster of the
+// authorised gallery.
 function NextPreview({ listing }: { listing: NonNullable<FeedOpening["listing"]> }) {
   return (
     <View style={s.ahead} pointerEvents="none" aria-hidden importantForAccessibility="no-hide-descendants"
       testID="next-car-preview">
       {listing.thumbnail ? <Image source={{ uri: listing.thumbnail }} resizeMode="contain"
         fadeDuration={0} style={StyleSheet.absoluteFill} testID="opening-thumbnail" /> : null}
-      <DetailIdentity car={listing} />
     </View>
   );
 }

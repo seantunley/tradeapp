@@ -12,9 +12,9 @@ On a phone, tapping Details or a photo starts verification without showing a par
 
 Waiting supplies the personal picks, saved IDs and visit baseline. Given and Declined can arrive before or after it. A slow or unavailable secondary page no longer postpones the Waiting cards or setup. Only an explicit null picks response opens setup automatically. [PreferenceSetup](../../mobile/src/redesign/give/PreferenceSetup.tsx) bounds the phone photograph by both screen width and height to keep the vehicle in frame. The dealer can still skip, save or reopen My picks.
 
-## Swiping through Waiting on a phone (#1413)
+## Waiting on a phone (#1673)
 
-[GiveMobile](../../mobile/src/redesign/give/GiveMobile.tsx) places the vehicle reference and any returned cover status on the photo. The make preference and the optional Trust Report link share a row below the image. When a dealer swipes to a different vehicle, that row keeps its space even if neither control is present. The photo height uses the viewport minus the measured height of any list notices, including Load more. It stays the same while a thumbnail loads, a report link appears or a declined or cancelled price comes into view.
+[GiveMobile](../../mobile/src/redesign/give/GiveMobile.tsx) shows Waiting as a scrolling list with the picks first. Sort says For you while that order applies. The dealer can choose Closing soonest, Newest first, Highest trade value or Lowest mileage, and For you brings the picks back. The server orders the whole list, not only the loaded cars. A favourite shows its star beside the vehicle's name, on the card and on the car page.
 
 [Recommendation](../../mobile/src/redesign/give/Recommendation.tsx) keeps the make preference separate from the reason a car was picked. The phone shows the reason below the action buttons so it cannot move the vehicle name. Desktop continues to show both together. This only changes presentation. Ranking, report permissions and the number of thumbnail requests stay the same.
 
@@ -135,9 +135,9 @@ A like plays a short pop. A favourite plays a brighter double pop. A pass or rem
 
 ## Make preferences on Waiting cards (#1416)
 
-[MakePreference](../../mobile/src/redesign/give/Recommendation.tsx) uses the picker’s exact make aliases and bundled artwork. The Mercedes-Benz badge frames the star above the original wordmark so the name appears only once. A missing badge leaves the text and preference control intact. No make name means no button.
+[MakePreference](../../mobile/src/redesign/give/Recommendation.tsx) uses the picker’s exact make aliases and bundled artwork. The Mercedes-Benz badge frames the star above the original wordmark so the name appears only once. A missing badge leaves the text and preference control intact. No make name means no button. On the phone's card the mark stands alone beside the vehicle's name, which already says the make (#1673). It is 44 points wide and high.
 
-A neutral make shows a silver outline and a liked make shows a filled mint heart. Favourites retain the star and passed makes retain the minus symbol. The accessible label includes the preference state. Tapping the row stops propagation before opening the preference editor for the displayed make. The car stays closed. [Component tests](../../mobile/__tests__/makePreference.test.tsx) exercise the fallback, an alias and tap isolation.
+A neutral make shows a silver outline and a liked make shows a filled mint heart. Favourites retain the star and passed makes retain the minus symbol. The accessible label includes the preference state. Tapping it stops propagation before opening the preference editor for the displayed make. The car stays closed. [Component tests](../../mobile/__tests__/makePreference.test.tsx) exercise the fallback, an alias and tap isolation.
 
 ## Order and explanations
 
