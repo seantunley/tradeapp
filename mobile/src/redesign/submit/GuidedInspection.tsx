@@ -1,6 +1,6 @@
 /** Optional phone-only guide. All changes are reviewable form edits; never submits a vehicle. */
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import Svg, { Defs, Ellipse, G, LinearGradient as ArtGradient, Path, Rect, Stop } from "react-native-svg";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
@@ -9,7 +9,11 @@ import { panelText, panelCostTotal, needsDescription, type MarkedPanel } from "@
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { useAuth } from "@/src/context/AuthContext";
 import { useInspectionMode } from "@/src/features/submit/inspectionModePreference";
+import { useAvaFeatures } from "@/src/features/ava/settings";
+import type { CameraState } from "@/src/features/submit/inspectionCamera";
 import { InspectionModeOptions, INSPECTION_MODE_LABELS } from "./InspectionModeOptions";
+import { correctionItems, type Correction } from "@/src/features/submit/avaLearning";
+import { AvaCorrections } from "./AvaCorrections";
 import { readAppConfig } from "@/src/utils/appConfig";
 import { apiFetch } from "@/src/api";
 import { connectInspectionVoice, voiceFailureMessage, type VoiceConnection, type VoiceStatus } from "@/src/features/submit/inspectionVoice";
@@ -84,8 +88,25 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
   return <InspectionSession key={generation} generation={generation} vm={vm} />;
 }
 
+function CameraPreview({ stream }: { stream: MediaStream }) {
+  const preview = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const video = preview.current;
+    if (!video) return;
+    video.srcObject = stream;
+    return () => { video.srcObject = null; };
+  }, [stream]);
+  // Only mounted for a negotiated browser stream, never on a native screen.
+  return <video ref={preview} autoPlay playsInline muted aria-label="Live camera preview"
+    style={{ width: "100%", height: 164, objectFit: "contain", backgroundColor: "#101517", borderRadius: 10 }} />;
+}
+
 function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation: number }) {
   const { user } = useAuth();
+  const features = useAvaFeatures();
+  const [camera, setCamera] = useState<CameraState>("off");
+  const [permitVideo, allowVideo] = useState(false);
+  const [tools, setTools] = useState({ camera: false, recon: false });
   const [availability, setAvailability] = useState<"loading" | "enabled" | "unavailable">("loading");
   const preference = useInspectionMode(availability === "enabled" ? user?.id : undefined);
   const [sessionMode, setSessionMode] = useState<InspectionMode | null>(null);
@@ -106,10 +127,13 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
   const [transcript, setTranscript] = useState(kept?.text ?? "");
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [preparing, setPreparing] = useState(false);
-  const [applied, setApplied] = useState<{ changed: number; skipped: number; descriptions: number; conflicts: MarkedPanel[] } | null>(null);
+  const [applied, setApplied] = useState<{ changed: number; skipped: number; descriptions: number; conflicts: MarkedPanel[]; corrections: Correction[] } | null>(null);
   const [message, setMessage] = useState(kept ? NOTES_HERE : "");
   const [playbackBlocked, setPlaybackBlocked] = useState(false);
   const voice = useRef<VoiceConnection | null>(null);
+  useEffect(() => {
+    if (!features.live_video) voice.current?.camera?.stop();
+  }, [features.live_video]);
   const abort = useRef(new AbortController());
   const form = useRef(vm.formEpoch.current);
   const latest = useRef(vm);
@@ -233,6 +257,7 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
       if (merged.changed.length) latest.current.setMarkedPanels(existing =>
         current() && !signal.aborted ? mergeReviewedInspectionMarks(existing, result.marks, latest.current.panelPhotos).marks : existing);
       setApplied({ changed: merged.changed.length, skipped: result.skipped,
+        corrections: correctionItems(latest.current.markedPanels, merged.marks),
         descriptions: merged.marks.filter(m => merged.changed.includes(m.panel) && needsDescription(m)).length,
         conflicts: result.marks.filter(m => merged.conflicts.includes(m.panel)) });
       setTranscriptOpen(false); setOpen(false); setSessionMode(null);
@@ -255,21 +280,41 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
     const selectedMode = mode;
     setSessionMode(selectedMode);
     connecting.current = true; setStatus("permission"); setMessage(""); setPlaybackBlocked(false);
+    setTools({ camera: false, recon: false }); setCamera("off");
+    allowVideo(false);
     const sequence = ++voiceSequence.current;
     cueTail.current = ""; cueStart.current = undefined; intent.current = null;
     const signal = abort.current.signal;
     let closed = false;
+    // Exclude advice only during the relevant reply or camera share. Retain
+    // subsequent guided questions so a short dealer answer keeps its context.
+    let estimate: { answering: boolean; startMs?: number } | undefined;
+    let sharing = false, skippedGuide = false;
     const valid = () => current() && !signal.aborted && voiceSequence.current === sequence;
     try {
       const conn = await connectInspectionVoice(generation, signal, (speaker, delta, timing, cues) => {
         if (!valid() || closed || overflow.current) return;
-        const fragment: InspectionFragment = { speaker, delta, ...timing, session: sequence };
-        fragments.current.push(fragment);
-        const full = [editedPrefix.current, formatInspectionConversation(fragments.current)].filter(Boolean).join("\n");
-        if (full.length > INSPECTION_TRANSCRIPT_MAX || fragments.current.length > 2000) {
-          fragments.current.pop(); overflow.current = true; setAtLimit(true); finish(); return;
+        // The last words of the price question may arrive after delegation.
+        if (estimate && delta.trim()) {
+          if (speaker === "guide" && !estimate.answering) {
+            estimate = { answering: true, startMs: timing?.startMs };
+          } else if (speaker === "dealer" && estimate.answering &&
+              (estimate.startMs === undefined || timing?.startMs === undefined || timing.startMs >= estimate.startMs)) {
+            estimate = undefined;
+          }
         }
-        transcriptRef.current = full; setTranscript(full);
+        const advice = speaker === "guide" && (!!estimate || sharing);
+        if (advice) skippedGuide = true;
+        else {
+          const fragment: InspectionFragment = { speaker, delta, ...timing, session: sequence, newTurn: skippedGuide };
+          if (skippedGuide) { cueTail.current = ""; cueStart.current = undefined; skippedGuide = false; }
+          fragments.current.push(fragment);
+          const full = [editedPrefix.current, formatInspectionConversation(fragments.current)].filter(Boolean).join("\n");
+          if (full.length > INSPECTION_TRANSCRIPT_MAX || fragments.current.length > 2000) {
+            fragments.current.pop(); overflow.current = true; setAtLimit(true); finish(); return;
+          }
+          transcriptRef.current = full; setTranscript(full);
+        }
         if (speaker !== "guide") {
           // Transcript streams can arrive interleaved. An older dealer turn
           // cannot interrupt a sentence Ava started after that turn.
@@ -287,7 +332,7 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
           if (selectedMode !== "guided") continue;
           if (cue.kind === "stage") goSection(cue.stage, undefined, true);
           else if (cue.kind === "coverage" && cue.stage === stageRef.current) noteCoverage(cue.stage, cue.outcome);
-          else if (cue.kind === "finding" || cue.kind === "withdraw") setSpokenMarks(existing => updateSpokenFindings(existing, cue));
+          else if (!advice && (cue.kind === "finding" || cue.kind === "withdraw")) setSpokenMarks(existing => updateSpokenFindings(existing, cue));
         }
       }, (state, detail) => {
         if (!valid() || closed) return;
@@ -302,10 +347,22 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
         else if (!detail && transcriptRef.current.trim()) setMessage(NOTES_HERE);
       }, blocked => { if (valid() && !closed) setPlaybackBlocked(blocked); },
       transcriptRef.current.trim() ? inspectionResumeContext(transcriptRef.current, stageRef.current, coverageRef.current) : undefined,
-      selectedMode, audio.capture, { year: vm.yearRegistered, make: vm.make, model: vm.model });
+      selectedMode, audio.capture, {
+        vehicle: { year: vm.yearRegistered, make: vm.make, model: vm.model },
+        onCamera: features.live_video && permitVideo ? state => {
+          sharing = typeof state !== "string";
+          if (valid() && !closed) setCamera(state);
+        } : undefined,
+        onEstimate: () => { estimate = { answering: false }; },
+        reconVehicle: features.recon_voice && !vm.unseen && vm.make && vm.model ? {
+          make: vm.make, model: vm.model, derivative: vm.derivative, body_type: vm.bodyType,
+          year: vm.yearOfProduction ?? vm.yearRegistered, warranty: vm.factoryWarrantyStatus,
+        } : undefined,
+      });
       if (!valid() || closed) conn.close();
       else if (!conn.isClosed()) {
         voice.current = conn;
+        setTools({ camera: !!conn.camera, recon: !!conn.reconVoice });
         if (intent.current === "finish") conn.stop();
       }
     } catch (error) {
@@ -377,6 +434,8 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
         </Text> : null}
         {atLimit ? <Text style={[s.sub, { color: C.amber }]}>The session reached its limit. Check the last observation in the form.</Text> : null}
         {audio.error && !audio.retry ? <Text accessibilityLiveRegion="polite" style={[s.sub, { color: C.amber }]}>{audio.error}</Text> : null}
+        {features.learning && applied.corrections.length ?
+          <AvaCorrections vm={vm} items={applied.corrections} generation={generation} /> : null}
         {conversation}
       </> : <>
         <View style={s.hero}>
@@ -417,8 +476,16 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
         </View>
         {status === "listening" && !transcript.trim() ? <Text style={s.sub}>Say “Hi” to Ava or start describing the vehicle.</Text> : null}
         {ready ? <>
-          <Text style={s.sub}>Your voice and Ava’s are recorded and saved privately with this vehicle. Audio is processed externally for up to five minutes.</Text>
+          <Text style={s.sub}>Your voice and Ava’s are recorded and saved privately with this vehicle. Audio is processed externally for up to 10 minutes.</Text>
           <Text style={s.hint}>Your greeting name and vehicle year, make and model may also be shared for this call. Change your name setting in Profile. Get everyone’s permission before recording. Keep personal details out of the conversation.</Text>
+          {features.live_video && !atLimit ? <View style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 48 }}>
+            <View style={{ flex: 1 }}>
+              <Text style={s.sub}>Allow rear camera for this session</Text>
+              <Text style={s.hint}>Only Share camera sends video for external processing. Keep faces and documents out of view.</Text>
+            </View>
+            <Switch accessibilityLabel="Allow rear camera for this session" testID="inspection-allow-video"
+              value={permitVideo} onValueChange={allowVideo} />
+          </View> : null}
           {transcript.trim() ? <GuideButton primary label="Finish and fill form" onPress={finish} testID="inspection-finish-retained" /> : null}
           {!atLimit ? <GuideButton primary={!transcript.trim()} icon="chat" label={transcript.trim() ? "Agree and resume recording" : "Agree and start recording"}
             onPress={() => { void startVoice(); }} disabled={!audio.capture || !preference.ready || audio.saving || !!audio.retry} testID="inspection-start-voice" /> : null}
@@ -429,6 +496,18 @@ function InspectionSession({ vm, generation }: { vm: SubmitVehicleVM; generation
           <GuideButton primary icon="check" label="Finish" onPress={finish} testID="inspection-stop-voice" />
           {status === "listening" ? <GuideButton label="Pause" onPress={pauseVoice} testID="inspection-pause-voice" /> :
             <GuideButton label="Resume" onPress={() => { void resumeVoice(); }} testID="inspection-resume-paused" />}
+          {status === "listening" && tools.camera && features.live_video ? <>
+            {typeof camera !== "string" ? <>
+              <Text style={s.sub} accessibilityLiveRegion="polite">Sharing camera · Ask Ava what she sees. Say your own findings to add them.</Text>
+              <CameraPreview stream={camera} />
+            </> : camera === "failed" ? <Text style={s.hint} accessibilityLiveRegion="polite">Couldn’t share the rear camera. You can keep talking.</Text> :
+              <Text style={s.hint}>Optional live video is processed externally. TradeApp saves no video. Keep people and personal details out of view.</Text>}
+            {camera === "off" || camera === "failed" ?
+              <GuideButton icon="camera" label="Share camera with Ava" testID="inspection-share-video" onPress={() => { void voice.current?.camera?.start(); }} /> :
+              <GuideButton icon="x" label={camera === "starting" ? "Cancel camera" : "Stop sharing camera"} testID="inspection-stop-video" onPress={() => voice.current?.camera?.stop()} />}
+          </> : null}
+          {status === "listening" && tools.recon && features.recon_voice ?
+            <Text style={s.hint}>Ask “How much to respray the bonnet?” Ava checks saved estimates only. Say your own cost to enter it.</Text> : null}
           {playbackBlocked && status === "listening" ? <GuideButton label="Enable voice audio" onPress={() => { void voice.current?.resumeAudio(); }} icon="chat" /> : null}
         </> : null}
         {audio.saving ? <Text accessibilityLiveRegion="polite" style={s.hint}>Saving recording…</Text> : null}

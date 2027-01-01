@@ -4,6 +4,8 @@ import { useIsFocused } from "expo-router";
 import { apiFetch } from "@/src/api";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { clipId, MAX_AUDIO, type Clip } from "@/src/features/submit/inspectionRecording";
+import { readRecording, type Bookmark } from "@/src/features/submit/recordingTopics";
+import { RecordingTimeline } from "./RecordingTimeline";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { dayMonthTime } from "../format";
 import { TYPE } from "../fonts";
@@ -16,6 +18,7 @@ type Source = { vehicle?: string; draft?: () => string | undefined; clips: Clip[
 function Player({ vehicle, draft, clips }: Source) {
   const [selected, select] = useState("");
   const [url, setUrl] = useState("");
+  const [marks, setMarks] = useState<Bookmark[]>([]);
   const [error, setError] = useState(false);
   const flight = useRef<AbortController | null>(null);
   const resource = useRef("");
@@ -28,20 +31,22 @@ function Player({ vehicle, draft, clips }: Source) {
   };
   useLayoutEffect(() => stop, []);
   const open = async (id: string) => {
-    stop(); setError(false); setUrl("");
+    stop(); setError(false); setUrl(""); setMarks([]);
     if (selected === id && !error) { select(""); return; }
     select(id);
     const generation = authGeneration();
     const controller = new AbortController();
     flight.current = controller;
     const draftId = draft?.();
-    const path = vehicle ? `/api/submissions/${encodeURIComponent(vehicle)}/recordings/${id}`
-      : `/api/inspection/recordings/${id}` + (draftId ? "?draft_id=" + encodeURIComponent(draftId) : "");
+    const path = vehicle ? `/api/submissions/${encodeURIComponent(vehicle)}/recordings/${id}?indexed=true`
+      : `/api/inspection/recordings/${id}?indexed=true` + (draftId ? "&draft_id=" + encodeURIComponent(draftId) : "");
     try {
-      const blob: Blob = await apiFetch(path, { generation, signal: controller.signal, responseKind: "blob", cache: "no-store" });
+      const file: Blob = await apiFetch(path, { generation, signal: controller.signal, responseKind: "blob", cache: "no-store" });
+      const { audio: blob, marks: bookmarks } = await readRecording(file);
       if (controller.signal.aborted || generation !== authGeneration()) return;
       if (!blob.size || blob.size > MAX_AUDIO || !/^audio\/(webm|mp4|ogg)\b/.test(blob.type)) throw new Error("Invalid recording");
       resource.current = URL.createObjectURL(blob);
+      setMarks(bookmarks);
       setUrl(resource.current);
     } catch {
       if (!controller.signal.aborted && generation === authGeneration()) setError(true);
@@ -60,6 +65,7 @@ function Player({ vehicle, draft, clips }: Source) {
           : active && url ? <audio key={url} ref={player} aria-label={label} controls autoPlay controlsList="nodownload"
             src={url} style={{ width: "100%" }} onError={() => setError(true)} /> :
             active ? <Text style={{ color: C.sand }}>Loading recording…</Text> : null}
+        {active && !error && url && marks.length ? <RecordingTimeline key={url} marks={marks} player={player} /> : null}
       </View>;
     })}
   </View>;

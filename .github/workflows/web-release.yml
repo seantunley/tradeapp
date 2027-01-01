@@ -1,19 +1,11 @@
-# Publishes the development web app once the API of the same commit is live (#1542), so a new screen never asks for an
-# endpoint that isn't there yet.
-#
-# It can't wait inside ci.yml, nor in any run that is still going: Railway starts the API only when every workflow run on
-# the commit has finished, so each would wait for the other. Railway marks the commit "success" when the API is live, and
-# also when it had nothing to deploy ("No deployment needed"). That mark starts this. With nothing to deploy it comes before
-# CI has finished, so the first step waits for CI (#1573); Railway has decided by then. If the API release fails there is no
-# such mark and the web app stays as it is; run this by hand on main to publish anyway.
-#
+# Manual recovery of the former private Cloudflare assets. The active development site runs in Cape Town.
+# A Railway deployment status must never publish a development release. Verify the restored API revision first.
 # The name must stay "CI": the AWS sign-in of the archive job trusts only a workflow of that name
 # (infrastructure/web-recovery/identity.yaml). The run name tells the two apart.
 name: CI
-run-name: Web release, ${{ github.event_name == 'status' && format('{0} {1}', github.event.context, github.event.state) || 'by hand' }}
+run-name: Manual Railway recovery web release
 
 on:
-  status:
   workflow_dispatch:
 
 permissions:
@@ -21,12 +13,11 @@ permissions:
 
 jobs:
   cloudflare-web-dev:
-    # Only trusted main can deploy: a status run always uses main's own copy of this file and main's tip. A mark on a commit
-    # that is no longer the tip is left alone; the newer commit gets its own.
+    # A human must request recovery from trusted main after the recovery API is verified.
     if: >-
-      ${{ github.repository == 'seantunley/tradeapp' && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_WEB_DEV_ENABLED == 'true'
-      && (github.event_name == 'workflow_dispatch' || (github.event.context == 'tradeapp-dev - tradeapp-api'
-      && github.event.state == 'success' && github.event.sha == github.sha)) }}
+      ${{ github.repository == 'seantunley/tradeapp' && github.ref == 'refs/heads/main'
+      && github.event_name == 'workflow_dispatch' && vars.CLOUDFLARE_WEB_DEV_ENABLED == 'true'
+      && vars.RAILWAY_DR_PUBLICATION_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: cloudflare-web-dev
@@ -67,11 +58,9 @@ jobs:
           kept=$(gh api "repos/$GH_REPO/actions/runs/$run/artifacts?name=tradeapp-web-$GITHUB_SHA" --jq '[.artifacts[] | select(.expired | not)] | length')
           if [ "$kept" -gt 0 ]; then
             echo "run=$run" >> "$GITHUB_OUTPUT"
-          elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+          else
             echo "::error::The web app built for $GITHUB_SHA is kept for one day and is gone. Run ci.yml on main, then this again."
             exit 1
-          else  # Railway marks the commit again when the API restarts for a changed setting, long after its release
-            echo "::notice::The web app built for $GITHUB_SHA is no longer kept. Nothing to publish."
           fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: ${{ steps.build.outputs.run }}

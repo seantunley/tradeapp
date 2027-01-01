@@ -39,6 +39,7 @@ logger = logging.getLogger(__name__)
 
 # name -> (group, what it means). Groups order the admin filter.
 EVENTS: dict[str, tuple[str, str]] = {
+    "ava.settings": ("Ava", "An operator changed an Ava feature for all dealerships"),
     "cover.cancelled": ("Covers", "A vehicle condition change cancelled a standing cover"),
     "cover.placed": ("Covers", "An agent placed a cover on a car"),
     "cover.raised": ("Covers", "An agent raised their cover"),
@@ -126,6 +127,7 @@ RETIRED: dict[str, tuple[str, str]] = {
 # Every event that names a change: the named event commits with the change, or neither does. First for access,
 # credentials, accounts and balances (#306); then stock, covers, submissions, outcomes and report orders (#326).
 SAME_TRANSACTION = frozenset({
+    "ava.settings",
     "partner.client_created", "partner.key_rotated", "partner.client_revoked", "partner.client_changed",
     "user.created", "user.changed", "admin.dealer_password_reset", "user.activated", "user.deactivated", "user.archived",
     "user.restored", "user.deleted", "user.moved", "user.permissions_changed", "dealership.created", "dealership.changed",

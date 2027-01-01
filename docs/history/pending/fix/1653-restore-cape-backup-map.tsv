@@ -1,0 +1,2 @@
+docs/modules/aws-development.md	| 2026-12-31 | {version} | Separated Cape Town readback, web, kit and manual recovery evidence on the desktop map. (#1653, #1662) |
+docs/modules/backup-noc.md	| 2026-12-31 | {version} | Restored the interactive Cape Town overview and documented last-pass receipts, failed jobs, manual snapshots and alert timing. (#1653, #1662) |

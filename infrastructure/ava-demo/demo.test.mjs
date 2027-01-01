@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { DURATION, STARTS, gate, ledger, previewCors, validOffer } from "./guard.mjs";
 import { voice } from "./voice.mjs";
+import "./browser-cases.mjs";
 
 const host = "example.test";
 const sdp = "v=0\r\nm=audio 9\r\nm=application 9\r\n";

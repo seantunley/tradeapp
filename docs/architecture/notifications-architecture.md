@@ -1,5 +1,15 @@
 # TradeApp notifications
 
+## Development hosting on 31 December 2026
+
+Email and SMS remain paused in Cape Town. Both SMTP and Postmark check the approved test address at the final send. BulkSMS checks the approved number. Missing or malformed settings deny delivery. Direct push and WhatsApp are blocked, including direct saved-search sends. The lease and wake-up queries select only AWS-marked rows across all channels, so in-app matches and deferred audit entries can complete. Never mark the imported queue for replay.
+
+The owner checks **Accounts → Applications** daily. Keep email paused so **Accept** shows the generated password. Channel readiness alone cannot prove that the recipient is permitted. See the [manual follow-up and reset procedure](../modules/aws-development.md#staff-procedure-while-applicant-messages-are-paused). Production remains separate.
+
+[Current architecture, verification and recovery](../modules/aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 > **Proposed design for [#866](https://github.com/seantunley/tradeapp/issues/866) · 14 December 2026.** [PR #1000](https://github.com/seantunley/tradeapp/pull/1000) contains a design and [screen mockups](../design/notifications-mockups/README.md). It changes no running service. The source baseline is [main at 6962591](https://github.com/seantunley/tradeapp/tree/696259143489a71a2989e093f2ef1ac125f3da9a). Only the first table describes current code. All stages, API examples, limits and diagrams below it are proposed.
 
 ## 1. Identity and scope

@@ -1,5 +1,13 @@
 # Capacity and worker operations
 
+## Development hosting on 31 December 2026
+
+One Cape Town API owns schedules. One market worker and one notification worker coordinate through Valkey. With ten connections per process plus eight reserved the plan is 38 against the development budget of 45. Recheck the total and reserve before adding replicas. The recovery copies are offline and never count as active capacity.
+
+[Current architecture, verification and recovery](aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 This is the implementation contract for #1304. All new distributed services are opt-in. Run the review build with the ordinary single API first. The PostgreSQL schema and the private document store remain authoritative. A successful queue submission says nothing about completion time.
 
 ## Request flow
@@ -230,6 +238,12 @@ Before rollout measure cold and warm p50/p95/p99 at device, edge, API and databa
 Each event loop retains at most 128 [live page ranges](../../backend/core/cover_pages.py) with a maximum encoded result of 64 KiB each for up to 15 seconds. Reuse requires the same database handle, database, role, primary start time, timezone and visibility snapshot. Transactions and replicas bypass reuse. A feed deadline, midnight or the dashboard due boundary can end reuse sooner. Even unrelated commits can force fresh selection. Size capacity for cold reads during sustained writes.
 
 Declined, Saved and Given share the bounded page index. Standing covers can outlive their feed and use the later of the priced archive and relisting deadlines. A pending standing deal has no archive boundary. The dashboard Given preview and full cover history keep their existing readers. A separate per-loop limit of 128 query hints applies for at most 15 seconds each with a 64 KiB combined SQL, arguments and encoded display facts size check. The session query can fetch fresh card rows on a matching snapshot. Writes can force another selection. At most one opted-in read reset overlaps other work per loop. Count the reset in database traffic even when it completes after the HTTP response.
+
+## Interpreting market worker warnings (#1667)
+
+Count outbound attempts separately from dealer searches. Each redirect uses another slot in the hourly request budget, up to three requests for one page. A rejected destination or an exhausted redirect limit ends that read without another request. Logging leaves the two concurrent requests per site and the shared limit of 600 requests an hour unchanged.
+
+A `market_http` warning with zero pause seconds can indicate a challenge or failed redirect. Only 403, 429 and 503 request a site pause. Check the shared pause state before attributing a fall in throughput to backoff, since the worker logs the intended delay before writing it. A `market_transport` warning records a transport error and does not request a pause.
 
 ## Advert pages behind searches (#1529)
 

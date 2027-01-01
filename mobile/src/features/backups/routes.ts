@@ -69,7 +69,10 @@ export const routes = [
 ] as const;
 export type RouteId = (typeof routes)[number]["id"];
 export type Tone = "ok" | "saved" | "bad" | "unknown" | "review";
-export type Route = ReturnType<typeof backupRoutes>[number];
+type LegacyRoute = ReturnType<typeof backupRoutes>[number];
+export type Route = Omit<LegacyRoute, "title" | "provider" | "target"> & {
+  title: string; provider: string; target: string;
+};
 
 // The provider region describes the source, never the location of a managed snapshot.
 function source(s: Summary, route: (typeof routes)[number]) {

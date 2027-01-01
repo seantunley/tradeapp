@@ -16,6 +16,7 @@ const AdminAdvertisingScreen = deferScreen(() => import("@/src/components/AdminA
 const AdminPartnerApiScreen = deferScreen(() => import("@/src/components/AdminPartnerApiScreen").then(module => module.default));
 const AdminCatalogueScreen = deferScreen(() => import("@/src/components/AdminCatalogueScreen").then(module => module.default));
 const AdminAiScreen = deferScreen(() => import("@/src/features/admin-ai/AdminAiScreen").then(module => module.default));
+const AdminAvaScreen = deferScreen(() => import("@/src/features/admin-ava/AdminAvaScreen").then(module => module.default));
 const AdminUsersScreen = deferScreen(() => import("@/src/features/admin-users/AdminUsersScreen").then(module => module.default));
 const AdminRatingScreen = deferScreen(() => import("@/src/features/admin-rating/AdminRatingScreen").then(module => module.default));
 const AdminBillingScreen = deferScreen(() => import("@/src/features/admin-billing/AdminBillingScreen").then(module => module.default));
@@ -69,6 +70,8 @@ export default function WebAdminDashboard({ nav, onAttentionCount }: { nav?: Coc
         <View style={{ flex: 1 }}>
           <AdminPartnerApiScreen />
         </View>
+      ) : view === "ava" ? (
+        <AdminAvaScreen />
       ) : view === "ai" ? (
         <View style={{ flex: 1 }}>
           <AdminAiScreen />

@@ -1,22 +1,33 @@
 /** Browser-only Live transport, allocated only after explicit user action. No microphone capture on mount. */
 import { apiFetch } from "@/src/api";
 import type { Capture } from "./inspectionRecording";
+import { inspectionCamera, negotiateCamera, type CameraState } from "./inspectionCamera";
 import { localInspectionCues, type LocalCues, type InspectionMode, type InspectionResumeContext } from "./guidedInspection";
 
 export type VoiceStatus = "permission" | "connecting" | "waiting" | "listening" | "ended" | "unconfirmed";
-export type VoiceConnection = { stop: () => void; close: () => void; isClosed: () => boolean; resumeAudio: () => Promise<boolean>; photoUpdate: (message: string, speak?: boolean) => void; pauseForPhoto: (reason?: "photo" | "break") => boolean; resumeAfterPhoto: () => Promise<boolean> };
+export type VoiceConnection = { camera?: ReturnType<typeof inspectionCamera>; reconVoice?: boolean; stop: () => void; close: () => void; isClosed: () => boolean; resumeAudio: () => Promise<boolean>; photoUpdate: (message: string, speak?: boolean) => void; pauseForPhoto: (reason?: "photo" | "break") => boolean; resumeAfterPhoto: () => Promise<boolean> };
+type LiveOptions = {
+  vehicle?: { year: number | null; make: string | null; model: string | null };
+  onCamera?: (state: CameraState) => void;
+  onEstimate?: () => void;
+  reconVehicle?: { make: string; model: string; derivative?: string | null; year?: number | null;
+    body_type?: string | null; warranty?: string | null };
+};
 
 class VoiceStartupError extends Error {}
 const permissionError = "Microphone access was blocked. Allow microphone access in your phone or browser settings, then try again.";
 export function voiceFailureMessage(error: unknown): string {
   if (error instanceof VoiceStartupError) return error.message;
-  const e = error as { name?: string; status?: number } | null;
+  const e = error as { name?: string; status?: number; message?: string } | null;
   if (e?.name === "NotAllowedError" || e?.name === "PermissionDeniedError" || e?.name === "SecurityError") return permissionError;
   if (e?.name === "NotFoundError" || e?.name === "DevicesNotFoundError") return "No microphone is available. Connect a microphone or continue manually.";
   if (e?.name === "NotReadableError" || e?.name === "TrackStartError") return "Your microphone is busy or unavailable. Close other recording apps and try again.";
   if (e?.status === 401 || e?.status === 403) return "Your inspection session or dealership access changed. Reopen the inspection.";
   if (e?.status === 404) return "Voice guidance is not available right now. Continue manually.";
-  if (e?.status === 429) return "Voice guidance is busy or has reached its usage limit. Try again shortly.";
+  if (e?.status === 429) {
+    if (e.message === "Your last inspection is closing. Try again shortly.") return e.message;
+    return "Voice guidance is busy or has reached its usage limit. Try again shortly.";
+  }
   if (e?.status === 502 || e?.status === 503) return "The voice service could not connect. Try again or continue manually.";
   return "Voice guidance could not connect. Check your connection and try again, or continue manually.";
 }
@@ -38,7 +49,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
   onStatus: (status: VoiceStatus, message?: string) => void,
   onPlaybackBlocked: (blocked: boolean) => void = () => undefined,
   context?: InspectionResumeContext, mode: InspectionMode = "guided", capture?: Capture,
-  vehicle?: { year: number | null; make: string | null; model: string | null }): Promise<VoiceConnection> {
+  options: LiveOptions = {}): Promise<VoiceConnection> {
   if (signal.aborted) throw new VoiceStartupError("Voice connection cancelled.");
   if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection === "undefined" || typeof document === "undefined")
     throw new VoiceStartupError("This browser cannot start a microphone session. Open TradeApp in a supported phone browser or continue manually.");
@@ -53,6 +64,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
   audio.setAttribute("playsinline", "");
   let media: MediaStream | undefined;
   let recording: ReturnType<Capture> | undefined;
+  let camera: VoiceConnection["camera"];
   let dc: RTCDataChannel | undefined;
   let closed = false, finalized = false, listening = false, acknowledging = false, stopping = false;
   let ticket: string | undefined;
@@ -75,9 +87,17 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
       else awake = lock;
     } catch { /* refused */ } // silent-ok: An older phone or battery saver may refuse; the session works as before and the phone may lock.
   };
+  const requestClose = () => {
+    if (dc?.readyState !== "open") return false;
+    try { dc.send(JSON.stringify({ type: "session.close" })); return true; }
+    catch { return false; }
+  };
   const cleanup = () => {
     if (closed) return;
     closed = true;
+    // Navigation and cancellation cannot wait for a receipt. Never repeat Stop's close request.
+    if (!finalized && !stopping) requestClose();
+    camera?.stop();
     document.removeEventListener("visibilitychange", keepAwake);
     awake?.release().catch(() => { /* silent-ok: already released */ });
     recording?.stop(listening);
@@ -97,11 +117,11 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
   const stop = () => {
     if (closed || stopping) return;
     stopping = true;
-    recording?.stop(listening);
+    camera?.stop();
+    recording?.stop(listening, true);
     clearTimeout(photoPauseTimer);
     media?.getTracks().forEach(t => t.stop());
-    if (dc?.readyState === "open") {
-      try { dc.send(JSON.stringify({ type: "session.close" })); } catch { ended(); return; }
+    if (requestClose()) {
       clearTimeout(timer);
       timer = setTimeout(() => ended(), 8000);
     } else ended();
@@ -128,7 +148,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
     }
     dc = pc.createDataChannel("oai-events");
     pc.ontrack = e => {
-      if (closed || stopping) return;
+      if (closed || stopping || e.track?.kind === "video") return;
       audio.srcObject = e.streams[0] ?? new MediaStream([e.track]);
       try { recording?.remote(audio.srcObject); }
       catch { ended("Couldn’t record Ava’s voice. Please start again."); return; }
@@ -159,8 +179,10 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
           });
         }
         const timing = { startMs: Number.isFinite(data.start_ms) ? data.start_ms : undefined, endMs: Number.isFinite(data.end_ms) ? data.end_ms : undefined };
+        if (data.type === "session.delegation.created" && data.delegation?.target === "client") options.onEstimate?.();
         if (data.type === "session.input_transcript.delta" && typeof data.delta === "string") {
           if (data.delta.trim()) dealerHasSpoken = true;
+          recording?.note?.(data.delta, timing.startMs);
           onText("dealer", data.delta, timing);
         }
         if (data.type === "session.output_transcript.delta" && typeof data.delta === "string") onText("guide", data.delta, timing, cues);
@@ -181,6 +203,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
     if (recording && !await waitForVoice(recording.ready, local.signal, 5000, "Audio recording could not start."))
       throw new VoiceStartupError("Audio recording could not start. Try again or continue manually.");
     stream.getTracks().forEach(track => { track.enabled = false; pc.addTrack(track, stream); });
+    const video = options.onCamera && (!policy || policy.allowsFeature("camera")) ? negotiateCamera(pc) : undefined;
     const offer = await waitForVoice(pc.createOffer(), local.signal, 8000, "Could not prepare the voice connection. Try again.");
     await waitForVoice(pc.setLocalDescription(offer), local.signal, 8000, "Could not prepare the voice connection. Try again.");
     await new Promise<void>((resolve, reject) => {
@@ -192,8 +215,10 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
       local.signal.addEventListener("abort", cancel, { once: true });
       if (local.signal.aborted) cancel(); else check();
     });
+    const { vehicle } = options;
     const answer = await waitForVoice(apiFetch("/api/inspection/voice", {
       method: "POST", generation, signal: local.signal, body: JSON.stringify({ sdp: pc.localDescription?.sdp, mode, local_cues: true, personalise: true,
+        ...(video ? { video: true } : {}), ...(options.reconVehicle ? { recon_vehicle: options.reconVehicle } : {}),
         ...(vehicle ? { vehicle: { year: vehicle.year, make: vehicle.make, model: vehicle.model } } : {}), ...(context ? { context } : {}) })
     }), local.signal, 40_000, "The voice service did not respond. Try again or continue manually.");
     if (closed || signal.aborted) throw new VoiceStartupError("Voice connection cancelled.");
@@ -206,7 +231,12 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
     timer = setTimeout(() => ended("The voice service did not become ready. Try again or continue manually."), 15_000);
     await waitForVoice(pc.setRemoteDescription({ type: "answer", sdp: answer.sdp }), local.signal, 8000, "The voice connection could not be negotiated. Try again.");
     if (closed || signal.aborted) throw new VoiceStartupError("Voice connection closed before it was ready. Try again.");
-    deadline = setTimeout(stop, 295_000);
+    const seconds = Number.isSafeInteger(answer.seconds) && answer.seconds > 0 ? Math.min(answer.seconds, 600) : 600;
+    deadline = setTimeout(stop, Math.max(1, seconds - 5) * 1000);
+    if (video?.currentDirection === "sendonly" && answer.video === true && options.onCamera) {
+      camera = inspectionCamera(video.sender, generation, answer.ticket,
+        () => listening && !photoPaused && !closed && !stopping && !local.signal.aborted, options.onCamera, photoUpdate);
+    }
     // An explicit photo picker may hide the PWA briefly. Keep this same paid session
     // alive only while its microphone track sends silence and output is muted.
     const pauseForPhoto = (reason: "photo" | "break" = "photo") => {
@@ -214,10 +244,11 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
       const tracks = media.getAudioTracks();
       if (!tracks.length || tracks.some(track => track.readyState !== "live")) return false;
       photoPaused = true;
+      camera?.stop();
       recording?.pause();
       tracks.forEach(track => { track.enabled = false; });
       audio.muted = true;
-      // Independent of visibility events; the existing five-minute server cap still applies.
+      // Independent of visibility events. The negotiated server cap still applies.
       photoPauseTimer = setTimeout(stop, 60_000);
       photoUpdate(reason === "break" ? "The dealer paused the inspection. Wait silently until the dealer resumes." : "The dealer opened the camera or gallery. Wait for the app's next photo status. Do not speak while the picker is open.");
       return true;
@@ -257,6 +288,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
       if (audio.srcObject) void resumeAudio();
       return true;
     };
-    return { stop, close: cleanup, isClosed: () => closed, resumeAudio, photoUpdate, pauseForPhoto, resumeAfterPhoto };
+    return { stop, close: cleanup, camera, reconVoice: answer.recon_voice === true,
+      isClosed: () => closed, resumeAudio, photoUpdate, pauseForPhoto, resumeAfterPhoto };
   } catch (error) { cleanup(); throw terminalMessage ? new VoiceStartupError(terminalMessage) : error; }
 }

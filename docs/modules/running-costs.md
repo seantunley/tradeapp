@@ -1,5 +1,13 @@
 # Private running costs
 
+## Development hosting on 31 December 2026
+
+The development owner mapping was verified against the copied admin and the encrypted cost book opened. AWS is the app host, R2 is live storage and Railway and Neon are recovery providers. Old measurements may predate cutover. Keep a missing reader visible and exclude stale readings from current estimates. Paid Cost Explorer polling stays off until explicitly configured.
+
+[Current architecture, verification and recovery](aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 ## Recon usage (#1414)
 
 The [usage counters](../../backend/core/running_costs/tokens.py) separate `recon_research` from `recon_photo`. The owner’s current and production estimates add USD 0.01 per counted web search to research token costs. This is a planning rate in source. Check missing usage and compare with provider billing before relying on totals. The estimate endpoint only reads local and cached evidence. An opted-in inspection can automatically initiate paid research for missing repair prices. See [recon estimates](recon-estimates.md).
@@ -66,7 +74,7 @@ The Vercel row, its billing reader, the build chart and the build-savings pane a
 
 ## Inspection voice (draft PR #1349)
 
-The inspection sideband records the provider's terminal duration in the encrypted monthly book as `inspection_live`. Confirmed total seconds and, if available, active and standby seconds remain separate from tokens; absent or invalid final usage increments the missing count. Total-only reports are classified as unclassified duration. The inspector and CSV expose these counters. The [GPT-Live-1.2 model rate](https://developers.openai.com/api/docs/models/gpt-live-1.2), checked 18 December 2026, is USD 0.05/min active audio and 0.02/min standby. Total-only reports use the active rate as a conservative estimate. Missing final usage is not priced. The production forecast keeps voice pricing separate from the selected text model. Video is disabled in this integration; the distinct video rate is not used. No per-vehicle identifiers are stored in this book. No live provider or UI verification has been completed for this change.
+The inspection sideband records the provider's terminal duration in the encrypted monthly book as `inspection_live`. Confirmed total seconds and, if available, active and standby seconds remain separate from tokens; absent or invalid final usage increments the missing count. Total-only reports are classified as unclassified duration. The inspector and CSV expose these counters. The [GPT-Live-1.2 model rate](https://developers.openai.com/api/docs/models/gpt-live-1.2), checked 18 December 2026, is USD 0.05/min active audio and 0.02/min standby. Total-only reports use the active rate as a conservative estimate. Missing final usage is not priced. The production forecast keeps voice pricing separate from the selected text model. For GPT-Live-1.2, the [cost calculation](../../backend/core/running_costs/tokens.py) adds USD 0.02 per estimated camera minute (#1639). Camera time uses sharing signals capped at measured session duration. A missing camera measurement adds to the coverage warning. The [Ava dashboard](ava.md) is a separate aggregate estimate. No supplier billing reconciliation is implied. No per-vehicle identifiers are stored in this book. No live provider or UI verification has been completed for this change.
 
 ## Read and display performance (#1444)
 

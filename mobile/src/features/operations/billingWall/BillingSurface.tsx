@@ -1,5 +1,6 @@
 "use dom";
 
+import { capeDev } from "../cape";
 import { Diagnostics } from "../Diagnostics";
 import { useSnapshotStale } from "../useReadingClock";
 import { billingEvidence } from "./evidence";
@@ -86,7 +87,7 @@ export default function BillingSurface({ input, onExit, onCheck, onRefresh, onPa
       <button className="btn" onClick={() => void onExit()}>Back</button>
     </div> : <div id="wall">
       <header>
-        <div className="brand"><img alt="TradeApp" src={logo} /><i /><div><h1>Billing NOC</h1><small>Operations · ZAR</small></div></div>
+        <div className="brand"><img alt="TradeApp" src={logo} /><i /><div><h1>Billing NOC</h1><small>{capeDev ? "Lago test · Cape Town · ZAR" : "Operations · ZAR"}</small></div></div>
         <button className={"status " + tone} onClick={() => open(d ? "queue" : "off")}>
           <span className="halo"><Icon name={tone === "dim" ? "CirclePause" : tone === "mint" ? "CircleCheck" : "TriangleAlert"} /></span>
           <span><b>{headline}</b><small>{!d ? "No billing reads · refresh on demand" :

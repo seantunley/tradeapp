@@ -70,7 +70,7 @@ export function appendNewInspectionMarks(existing: MarkedPanel[], proposed: unkn
   return [...existing, ...next.filter(m => !occupied.has(m.panel))];
 }
 
-export type InspectionFragment = { speaker: "dealer" | "guide"; delta: string; startMs?: number; endMs?: number; session: number };
+export type InspectionFragment = { speaker: "dealer" | "guide"; delta: string; startMs?: number; endMs?: number; session: number; newTurn?: boolean };
 export const INSPECTION_TRANSCRIPT_MAX = 12000;
 export function formatInspectionConversation(fragments: readonly InspectionFragment[]): string {
   const sorted = fragments.map((fragment, i) => ({ ...fragment, i })).sort((a,b) =>
@@ -78,7 +78,7 @@ export function formatInspectionConversation(fragments: readonly InspectionFragm
   const turns: { speaker: InspectionFragment["speaker"]; text: string; session: number; end?: number }[] = [];
   for (const f of sorted) {
     const prev = turns.at(-1);
-    if (prev && prev.session === f.session && prev.speaker === f.speaker &&
+    if (!f.newTurn && prev && prev.session === f.session && prev.speaker === f.speaker &&
       (prev.end === undefined || f.startMs === undefined || f.startMs - prev.end < 1800)) {
       prev.text += f.delta; prev.end = f.endMs;
     } else turns.push({ speaker: f.speaker, text: f.delta, session: f.session, end: f.endMs });

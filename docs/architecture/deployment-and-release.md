@@ -1,5 +1,13 @@
 # Deployment, CI/CD and release management
 
+## Development hosting on 31 December 2026
+
+The reviewed main branch remains the source for development. Deployment of the Cape Town application is an operator-controlled release. The three original Railway app services have GitHub auto-deploy disabled and no active deployment. The former Railway success event does not publish an AWS release. The [development build](../../.github/workflows/ci.yml) sets both Expo origins to the Cape Town site and uses `AWS_DEV_TURNSTILE_SITE_KEY`. Development economy mode is separate from the production configuration. The recovery candidate uses the separate legacy widget and origin only on an explicitly enabled manual main build. [Publication](../../.github/workflows/web-release.yml) requires another manual action. Keep production credentials, approvals and infrastructure separate. The prior pipeline below documents the previous topology.
+
+[Current architecture, verification and recovery](../modules/aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **Living reference — v3.0 | 2026-12-09**  
@@ -213,7 +221,9 @@ Changes to `infrastructure/ava-demo/`, `backend/routes/inspection.py` or `backen
 
 Changes to `mobile/yarn.lock` also run the website workflow. The AWS packager checks that the locked ws 8.x version matches its pin before building. Run `python3 infrastructure/website-aws/voice/package.py --check-lock` to verify this without installing dependencies.
 
-For the interim AWS site, the workflow builds with `--aws-interim` alone and again with `--ava-demo`. It checks both outputs against the distribution rules and runs the admission and voice tests. A green run does not publish the site. Follow the [website release procedure](../modules/public-website.md) to publish assets before HTML, and the [voice handover](../modules/ava-voice-demo.md#aws-handover-1628) to update the function without resetting the allowance.
+For the website voice supervisor, supply the monitored `OperatorTopicArn` on stack update. Keep the ledger and its current count. Validate the template, confirm the notification reaches the operator in isolation and rehearse [AWS reservation recovery](../modules/ava-voice-demo.md#aws-reservation-recovery) before opening admissions. Retain monitoring and the current ledger during rollback. Alarm state alone cannot confirm that a session ended.
+
+For the interim AWS site, the workflow builds with `--aws-interim` alone and again with `--ava-demo`. It checks both outputs against the distribution rules and runs the admission and voice tests. A green run does not publish the site. Follow the [website release procedure](../modules/public-website.md) to publish assets before HTML, and the [voice handover](../modules/ava-voice-demo.md#aws-handover-1628) to update the function while preserving consumed starts. When replacing the fixed trial, set the SAST day on the existing counter under a version condition before deploying the daily build. Confirm readiness and the unchanged count, then publish the daily limit message. Do not redeploy the fixed trial template over the daily service.
 
 ### Backup NOC route check (#1185)
 
@@ -395,7 +405,7 @@ stays in use until its own month has passed.
 
 ## Schema changes and the owner job (#1103)
 
-A server running with the restricted login (`DB_SCHEMA_MODE=runtime`, as development does) cannot create tables or indexes. Railway's pre-deploy step, `python -m scripts.database_roles check`, stops a build that needs one, and Railway keeps the previous deployment. Keep that check: it is the last guard. CI cannot see the problem, because its database has full rights.
+The Cape Town release operator must run `python -m scripts.database_roles check` in every candidate backend image with the restricted development login (`DB_SCHEMA_MODE=runtime`) before replacing a service. The [numbered release commands](../modules/aws-development.md#numbered-commands-for-an-aws-release) specify image, target and role verification. The runtime cannot create tables or indexes. If the check fails, keep the current release and investigate. A green CI database cannot establish the actual grants or schema of development. Keep the Railway pre-deploy check enabled for disaster recovery. It does not run for AWS releases.
 
 **The shape.** From `backend`, run `python -m scripts.database_roles shape` to list the business tables and indexes and the independent Operations entry `operations:backup-v<version>:<hash>`. The `shape-hash` command and the top-level `shape` field in each restricted check give the same deployment fingerprint. The business database keeps its own migration record.
 
@@ -922,5 +932,11 @@ Deploy the API before the browser client so the server recognises new Other mark
 
 ### Inspection microphone policy (#1352)
 The development Cloudflare static origin now allows the microphone on the app's own origin (`microphone=(self)`) rather than blocking it everywhere. Browser permission remains mandatory; frames, other restricted permissions, and the CSP are unchanged. The frontend requests audio only on an explicit voice-start press. Production's web configuration is unchanged. After merge, verify the returned development HTML header, phone permission prompt, authenticated voice startup and finalization; a successful deploy does not establish provider entitlement.
+
+### Ava rollout (#1639)
+
+Roll out the [server controls](../modules/ava.md) and versioned audio reader before clients that upload indexed clips. Check the development camera and microphone policy on a real phone. Verify a denied camera leaves dictation available, cross-worker ticket acknowledgement succeeds and a stale ticket cannot release a new session. Keep live limits consistent across workers. The API flushes aggregate Ava counts on orderly shutdown. An abrupt exit may lose those readings and temporarily occupy a slot.
+
+To withdraw a tool, switch it off in AVA with a reason and check the audit entry. Disabling Show Ava can end video-capable conversations within about 30 seconds. Drain sessions and stop indexed uploads before reverting to a server without the new reader. Keep historical audio, settings revisions and audit records intact.
 
 The independent S3 static recovery copy intentionally retains `microphone=()` in `infrastructure/web-recovery/site.yaml`. In recovery mode the voice guide is unavailable, shows the microphone permission message, and the ordinary manual inspection remains available. Do not relax the recovery policy as part of this development-only fix.

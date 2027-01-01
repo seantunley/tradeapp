@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, Header, Query, Response, HTTPException
-from core import ops_alerts, ops_operator, ops_telemetry, client_performance
+from core import aws_development, ops_alerts, ops_operator, ops_telemetry, client_performance
 from core.operations_store import IDENTITY, SchemaOutdated, store
 from core.operations_registry import provider_health
 from pydantic import BaseModel, Field, StringConstraints
@@ -439,6 +439,8 @@ async def acknowledge(body: AcknowledgeBody, current: dict = Depends(require_adm
 @router.get("/live", include_in_schema=False)
 async def live(response: Response):
     response.headers["Cache-Control"] = "no-store"
+    if aws_development.active():
+        response.headers["X-TradeApp-Dev-Check"] = "ok" if aws_development.monitor_ok() else "attention"
     return {"status": "alive"}
 
 

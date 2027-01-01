@@ -1,5 +1,17 @@
 # Development frontend recovery
 
+## Development hosting on 31 December 2026
+
+The active development export is served from Cape Town. The former Worker asset archive describes the old origin. Its success cannot certify recovery of the current export. The development nightly job runs [webcopy.py](../../infrastructure/aws-development/webcopy.py) in capture mode against the installed public export. It excludes private configuration, links and unexpected types. Keep release identity and configuration separately.
+
+The isolated drill retrieves the encrypted archive from Frankfurt, validates its checksum, decrypts it in isolation and runs the same helper in verify mode on the extracted data directory. On 31 December at 13:24 SAST, 359 restored files matched the active export. The backup dashboard reads the digest of that tested manifest through [observe.py](../../infrastructure/aws-development/observe.py). Recheck after a release and at least weekly. The signed-in journey and public recovery switch require separate tests.
+
+Run `python3 -m unittest discover -s infrastructure/aws-development -p 'test_webcopy.py'` before changing capture or verification. Capture failure leaves a log warning and allows the rest of the encrypted data archive to proceed. Check for both the export and its manifest before relying on any particular archive.
+
+[Current architecture, verification and recovery](aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 ## Identity and scope
 
 `web-recovery` tracks [#1176](https://github.com/seantunley/tradeapp/issues/1176). It preserves the public Expo export independently of the development worker. The operator owns release selection and user cutover. Database, media, secret recovery, DNS, production and automated traffic switching are outside this job.

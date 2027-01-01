@@ -441,6 +441,42 @@ def test_each_earlier_seal_key_must_be_long_enough(monkeypatch):
 
 # ----------------------------------------------------------------------------- second review of #303
 
+def test_new_seals_during_the_first_read_belong_to_the_next_snapshot(monkeypatch):
+    import asyncpg
+
+    async def scenario(db, governance):
+        from core import audit_integrity
+        await db.things.insert_one({"id": "before"})
+        assert await audit_integrity.seal(db, LATER) == 1
+        for i in range(4):
+            await db.things.insert_one({"id": f"pending-{i}"})
+
+        fetchval = asyncpg.Connection.fetchval
+        batches = []
+
+        async def commit_after_read(conn, query, *args, **kwargs):
+            value = await fetchval(conn, query, *args, **kwargs)
+            # The checkpoint SELECT has already pinned the read-only snapshot. A separate
+            # pooled connection now commits a full batch before verification resumes.
+            if not batches and query.startswith(f"SELECT raw FROM {db[audit_integrity.CHECKPOINT]._tbl}"):
+                batches.append(await audit_integrity.seal(db, LATER))
+            return value
+
+        with monkeypatch.context() as patch:
+            patch.setattr(asyncpg.Connection, "fetchval", commit_after_read)
+            during = await audit_integrity.verify(db)
+        assert batches == [4]
+        assert during["status"] == "ok" and during["checked"] == 1 and not during["rolled_back"]
+        # Finishing a check of an older snapshot must never put the process memory back.
+        newest = audit_integrity._SEEN[db._schema]
+        assert newest[0] == 5
+        after = await audit_integrity.verify(db)
+        assert after["status"] == "ok" and after["checked"] == 5
+        assert (after["head"]["n"], after["head"]["chain"]) == newest
+
+    run(monkeypatch, scenario)
+
+
 def test_verification_reads_one_snapshot_so_sealing_and_maintenance_alongside_it_cause_no_false_alarm(monkeypatch):
     async def scenario(db, governance):
         from core import audit_integrity

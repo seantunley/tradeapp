@@ -1,5 +1,13 @@
 # API architecture and contracts
 
+## Development hosting on 31 December 2026
+
+The development API is same-origin under `https://dev.tradeapp.co.za/api`. The private gateway supplies the trusted client address. The original Worker redirects safe navigation and returns 409 for writes. Reauthenticate on the new origin. Never replay queued submissions or send old cookies to the new host. Use `GET /api/operations/ready` to test database, schema and shared coordination. The Cape Town `GET /api/operations/live` still returns `{"status":"alive"}` and HTTP 200 when the API is alive. Its uncached `X-TradeApp-Dev-Check` header reports only `ok` or `attention` from bounded local evidence. It reads no database and discloses no service names. Other environments omit the header.
+
+[Current architecture, verification and recovery](../modules/aws-development.md) · [#1653](https://github.com/seantunley/tradeapp/issues/1653)
+
+## Earlier reference and implementation details
+
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **Living reference — v3.0 | 2026-12-09**  
@@ -1458,7 +1466,7 @@ The buyer directory and confirmation status require one dealership. A group mana
 
 The `enabled` flag in the directory list and the confirmation status is true only when confirmation is configured and the email and SMS channels in Cockpit > Notifications can both send now; the email and the SMS code go through those providers.
 
-GET and POST on /api/submissions/{sub_id}/external-covers list and add the outside dealers' covers on a car whose deal is open (#1478). POST on /api/submissions/{sub_id}/external-covers/{cover_id} changes the amount, sends the request or removes the cover, and requires the current revision; a new amount or request also requires the dealer's current contact_version. Only managers of the car's dealership reach them; other callers never learn that a cover exists. The guest page's verify step adds the amount and who recorded it for a cover, and its answer step accepts the reason `price`.
+GET and POST on /api/submissions/{sub_id}/external-covers list and add the outside dealers' covers on a car whose deal is open (#1478). POST on /api/submissions/{sub_id}/external-covers/{cover_id} changes the amount, sends the request or removes the cover, and requires the current revision; a new amount or request also requires the dealer's current contact_version. Only managers of the car's dealership reach them; other callers never learn that a cover exists. The guest page's verify step adds the amount and who recorded it for a cover, and its answer step accepts the reason `price`. `GET /api/submissions/{sub_id}/valuation-dealer-file.pdf` can list them too (#1635): `include_external=true` adds them, for those managers only, and `include_covers=false` leaves the TradeApp covers out. It answers 403 to anyone else who asks for external covers, 409 when the car has none and 400 when neither kind is asked for.
 
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
 
@@ -1468,7 +1476,7 @@ In a conditions response, numbered English reminders can replace individual desc
 
 With `local_cues: true`, the voice response also carries a server-defined `cues` map (#1556). Each language row starts with its closing phrase. Guided rows add the next, reviewed and skip prefixes followed by five local section names in form order. English keeps its original parser. Clients that omit the flag retain the original response and English closing cue. Client-supplied phrases never become instructions. The [language rules](../../backend/services/inspection_languages.py) keep the conditions response in English and route unrecognised descriptions to manual review.
 
-The development [voice, photo and extraction endpoints](../../backend/routes/inspection.py) require an active dealer in a specific dealership and the server’s inspection credential. `POST /api/inspection/voice` accepts a guided or notes mode, audio-only SDP and optional bounded history. It returns a connection answer, duration cap and opaque ticket. `POST /api/inspection/voice/ready` confirms startup for the same identity. A bad, expired or repeated ticket returns 409. With `personalise: true` a fresh voice start may include `vehicle` with year, make and model. The readiness reply adds a server-chosen `salutation` on fresh starts only (#1634). The assistant no longer sequences photos. The ordinary camera still uses `POST /api/inspection/photo/{slot}` with a small JPEG.
+The development [voice, photo and extraction endpoints](../../backend/routes/inspection.py) require an active dealer in a specific dealership and the server’s inspection credential. `POST /api/inspection/voice` accepts a guided or notes mode, audio SDP with at most one authorised send-only camera section and optional bounded history. It returns a connection answer, duration cap and opaque ticket. `POST /api/inspection/voice/ready` confirms startup for the same identity. A bad, expired or repeated ticket returns 409. `POST /api/inspection/voice/video` updates sharing with that ticket and an `active` boolean. Excess starts return 429 before a provider call. With `personalise: true` a fresh voice start may include `vehicle` with year, make and model. The readiness reply adds a server-chosen `salutation` on fresh starts only (#1634). The assistant no longer sequences photos. The ordinary camera still uses `POST /api/inspection/photo/{slot}` with a small JPEG.
 
 `GET` and `PATCH /api/inspection/preferences` retain the development, credential and active dealer checks (#1634). They use the signed-in account only, so group managers can also read and change their own preferences in All dealerships. Responses are private and uncached. GET returns mode (null before a choice), address, nickname, language, pace and detail. PATCH accepts only a nonempty subset of [validated options](../../backend/services/inspection_preferences.py) within 1,024 bytes, bound to the current user. Choosing nickname requires the name in the same request. Other name choices clear it. Invalid input returns 400, oversized input 413 and an unavailable account 409.
 
@@ -1477,7 +1485,9 @@ On finish, `POST /api/inspection/conditions` accepts a transcript of up to 12,00
 [Recording routes](../../backend/routes/inspection_recordings.py) accept encoded audio separately from the live session. The draft and submission contracts pass opaque references instead of audio bytes. See [private recordings](../modules/inspection-recordings.md) for validation, access and retrieval. The public and cover-facing vehicle contracts do not include playback rights.
 
 
-Inspection uses separate atomic hourly counters in the existing ai_usage collection. Default fixed beta budgets for photo/condition requests are 90 per user, 360 per dealership and 1,800 overall; voice starts have 6/24/120 respectively. Existing text and disc quota keys and environment defaults are unchanged. At most two of the four shared in-flight request slots can be used by inspection startup/text/photo calls; ongoing WebRTC supervision retains its separate local two-session cap. No schema change or new variable. The counters count admitted attempts, not successful vehicles.
+Hourly limits count admitted attempts in `ai_usage`. Photo and condition work allows 90 starts per user, 360 per dealership and 1,800 overall. Voice allows 6, 24 and 120 respectively. Photo and condition requests can use two of the four short-request slots. [Live admission](../../backend/services/ava_sessions.py) uses separate shared reservations across workers.
+
+[AVA administration](../../backend/routes/ava.py) separates dealer flags at `GET /api/inspection/features` from the administrator dashboard at `GET /api/admin/ava`. `PATCH /api/admin/ava` requires fresh security-operator authentication, a reason and the current revision. A stale revision returns 409. [Suggestion lookup and approval](../modules/ava.md) require an active dealership. Private recording playback accepts `indexed=true` for an optional versioned binary bookmark header. Plain playback remains available.
 
 
 ### Confirmed non-vehicle rejection (#1353, proposed)

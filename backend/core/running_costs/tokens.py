@@ -118,12 +118,14 @@ def live_duration(obj):
     return {"seconds": total, "active_seconds": active, "paused_seconds": paused}
 
 
-def record_live(model, obj):
+def record_live(model, obj, *, video_seconds=0):
     from core.running_costs import store
     if not store.owner_id():
         return
     try:
         duration = live_duration(obj)
+        # Camera transitions are server-timed estimates, never a substitute for provider usage.
+        duration["estimated_video_seconds"] = min(duration["seconds"], video_seconds) if video_seconds is not None else None
     except (ValueError, TypeError, OverflowError):
         duration = None
     enqueue({"provider": "openai_api", "model": safe_model(model), "purpose": "inspection_live",
@@ -189,6 +191,11 @@ def accumulate(book, row, now):
             entry["missing"] += 1
         else:
             entry["seconds"] += duration["seconds"]
+            video = duration.get("estimated_video_seconds", 0)
+            if video is None:
+                entry["video_unknown"] = entry.get("video_unknown", 0) + 1
+            elif video:
+                entry["estimated_video_seconds"] = entry.get("estimated_video_seconds", 0) + video
             if duration["active_seconds"] is None:
                 entry["unclassified_seconds"] += duration["seconds"]
             else:
@@ -263,16 +270,19 @@ def summary(book, now, prefs, days):
     for entry in book["groups"].values():
         model = entry["model"]
         if entry["purpose"] == "inspection_live":
-            # Published audio-only USD/minute rate, reviewed 2026-12-18.
+            # GPT-Live 1.2 camera adds USD 0.02/min while sharing (2026-12-30).
             # Total-only reports are conservatively priced at the active rate.
             voice_rates = (.05, .02) if model in ("gpt-live-1.2", "gpt-live-1.1") else None
             observed = entry["calls"] > entry["missing"]
             actual = ((entry["active_seconds"] + entry["unclassified_seconds"]) * voice_rates[0]
                       + entry["paused_seconds"] * voice_rates[1]) / 60 if voice_rates and observed else None
             # The production text-model selector does not replace this voice model.
+            if actual is not None and model == "gpt-live-1.2":
+                actual += entry.get("estimated_video_seconds", 0) * .02 / 60
             groups.append({**entry, "actual": actual, "production": actual, "rates": None,
                            "voice_rates": voice_rates})
             missing += entry["missing"]
+            missing += entry.get("video_unknown", 0)
             continue
         rates = prices(model, month, entry["long"])
         sub = entry["provider"] == "chatgpt"

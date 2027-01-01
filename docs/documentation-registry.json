@@ -2,6 +2,18 @@
   "schema_version": 2,
   "modules": [
     {
+      "id": "aws-development",
+      "doc": "docs/modules/aws-development.md",
+      "globs": [
+        "backend/core/aws_development.py",
+        "backend/core/aws_backup.py",
+        "backend/tests_docstore/test_aws_development.py",
+        "mobile/src/features/operations/cape.ts",
+        "mobile/src/features/backups/CapeRecovery.tsx",
+        "infrastructure/aws-development/**"
+      ]
+    },
+    {
       "id": "helpdesk",
       "doc": "docs/modules/helpdesk.md",
       "globs": [
@@ -1215,11 +1227,31 @@
       ]
     },
     {
+      "id": "ava",
+      "doc": "docs/modules/ava.md",
+      "globs": [
+        "backend/core/ava_settings.py",
+        "backend/routes/ava.py",
+        "backend/routes/ava_learning.py",
+        "backend/services/ava_metrics.py",
+        "backend/services/ava_sessions.py",
+        "backend/services/inspection_live.py",
+        "mobile/src/features/admin-ava/**",
+        "mobile/src/features/ava/**",
+        "mobile/src/features/submit/avaLearning.ts",
+        "mobile/src/features/submit/inspectionCamera.ts",
+        "mobile/src/redesign/submit/AvaCorrections.tsx",
+        "mobile/src/redesign/submit/AvaChecks.tsx"
+      ]
+    },
+    {
       "id": "inspection-recordings",
       "doc": "docs/modules/inspection-recordings.md",
       "globs": [
         "backend/routes/inspection_recordings.py",
         "mobile/src/features/submit/inspectionRecording.ts",
+        "mobile/src/features/submit/recordingTopics.ts",
+        "mobile/src/redesign/vehicle/RecordingTimeline.tsx",
         "mobile/src/features/submit/useInspectionAudio.ts",
         "mobile/src/redesign/vehicle/InspectionAudio.tsx"
       ]

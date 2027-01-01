@@ -6,6 +6,7 @@ the bytes. Only the server builds recording manifests. They have no photo slots 
 from __future__ import annotations
 
 import asyncio
+import struct
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Literal
@@ -13,12 +14,13 @@ from typing import Literal
 import docstore
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
-from core import photo_store
+from core import ava_settings, photo_store
 from core.auth import get_current_user
 from core.db import db
 from core.media_refs import MEDIA, UPLOADS, blob_key
 from core.tenancy import write_guard
 from routes import inspection
+from services import ava_metrics
 
 router = APIRouter()
 MAX_BYTES = 16 * 1024 * 1024
@@ -26,6 +28,28 @@ _UPLOAD_SLOTS = asyncio.Semaphore(2)
 _PLAYBACK_SLOTS = asyncio.Semaphore(2)
 BODY_TIMEOUT = 75
 PREFIX = "recording-"
+
+# Optional transport envelope, only on authenticated clip writes and requested
+# plays. One container byte, one count byte, then (seconds, topic ID) triples.
+# Strip it before hashing/storing the audio. No transcript or arbitrary labels.
+INDEXED = "audio/vnd.tradeapp.recording-v1"  # Skip origin compression like plain audio.
+CONTAINERS = ("audio/webm", "audio/mp4", "audio/ogg")
+MAX_MARKS = 64
+MAX_SECONDS = 900
+TOPICS = 40  # Append-only vocabulary in mobile's recordingTopics.ts.
+
+
+def _unpack(raw):
+    if len(raw) >= 2 and raw[0] < len(CONTAINERS) and 0 < raw[1] <= MAX_MARKS:
+        start = 2 + raw[1] * 3
+        if start < len(raw):
+            if len(raw) - start > MAX_BYTES:
+                raise HTTPException(413, "Inspection input is too large.")
+            marks = raw[2:start]
+            points = list(struct.iter_unpack(">HB", marks))
+            if points == sorted(set(points)) and all(s <= MAX_SECONDS and topic < TOPICS for s, topic in points):
+                return raw[start:], CONTAINERS[raw[0]], marks.hex()
+    raise HTTPException(400, "Invalid recording bookmarks.")
 
 
 def _owner(current, dealership_id):
@@ -64,11 +88,17 @@ async def upload_recording(request: Request, mode: Literal["guided", "notes"], c
     if _UPLOAD_SLOTS.locked():
         raise HTTPException(503, "Recordings are busy saving. Please try again.")
     async with _UPLOAD_SLOTS:
+        declared = request.headers.get("content-type", "")
+        indexed = declared == INDEXED
+        limit = MAX_BYTES + (2 + MAX_MARKS * 3 if indexed else 0)
         try:
-            raw = await asyncio.wait_for(inspection._body(request, MAX_BYTES), timeout=BODY_TIMEOUT)
+            raw = await asyncio.wait_for(inspection._body(request, limit), timeout=BODY_TIMEOUT)
         except asyncio.TimeoutError:
             raise HTTPException(408, "Recording upload timed out. Please retry.") from None
-        mime = _audio_type(raw, request.headers.get("content-type", ""))
+        marks = None
+        if indexed:
+            raw, declared, marks = _unpack(raw)
+        mime = _audio_type(raw, declared)
         key = blob_key("original", raw)
         staged = {"blobs": {key: (raw, mime)}}
         await photo_store.stage(staged)
@@ -80,11 +110,15 @@ async def upload_recording(request: Request, mode: Literal["guided", "notes"], c
                 now = datetime.now(timezone.utc)
                 entry = {"id": uuid.uuid4().hex, "user_id": uid, "dealership_id": dealer,
                          "mode": mode, "created_at": now.isoformat(), "original": {"key": key, "type": mime}}
+                if marks and await ava_settings.is_enabled("recording_intelligence"):
+                    # Server-only manifest, through draft, archive, restore and resubmission.
+                    entry["topics_v1"] = marks
                 # Neither the ID nor the owner fields match a photo upload reference.
                 await db[UPLOADS].insert_one({"id": PREFIX + entry["id"], "created_at": now, "recording": entry})
         except BaseException:
             await photo_store.release(staged)
             raise
+        ava_metrics.note(recordings=1, indexed=int(bool(entry.get("topics_v1"))))
         return _summary(entry)
 
 
@@ -174,7 +208,7 @@ async def add_summaries(sub, current, manifests=None):
             sub["inspection_recordings"] = [_summary(e) for e in entries]
 
 
-async def _play(entry):
+async def _play(entry, indexed):
     if entry:
         if _PLAYBACK_SLOTS.locked():
             raise HTTPException(503, "Recordings are busy. Please try again.")
@@ -182,25 +216,30 @@ async def _play(entry):
             original = entry["original"]
             got = await photo_store.BLOBS.get(original["key"])
             if got and got[1] == original["type"]:
-                return Response(got[0], media_type=original["type"],
+                audio, mime = got
+                if indexed and entry.get("topics_v1") and await ava_settings.is_enabled("recording_intelligence"):
+                    marks = bytes.fromhex(entry["topics_v1"])
+                    audio = bytes((CONTAINERS.index(mime), len(marks) // 3)) + marks + audio
+                    mime = INDEXED
+                return Response(audio, media_type=mime,
                                 headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
     raise HTTPException(404, "Recording not found.")
 
 
 @router.get("/inspection/recordings/{recording_id}")
-async def play_draft(recording_id: str, draft_id: str | None = None, current=Depends(get_current_user)):
+async def play_draft(recording_id: str, draft_id: str | None = None, indexed: bool = False, current=Depends(get_current_user)):
     """The uploader only, including when the recording has been checkpointed in their private draft."""
     row = await db[UPLOADS].find_one({"id": PREFIX + recording_id}) or {}
     entry = _fresh(row, current)
     if not entry and draft_id:
         draft = await db.submission_drafts.find_one({"id": draft_id, "dealer_id": current["id"]}, {"media": 1})
         entry = _draft_entries(draft or {}, current).get(recording_id)
-    return await _play(entry)
+    return await _play(entry, indexed)
 
 
 @router.get("/submissions/{sub_id}/recordings/{recording_id}")
-async def play_recording(sub_id: str, recording_id: str, current=Depends(get_current_user)):
+async def play_recording(sub_id: str, recording_id: str, indexed: bool = False, current=Depends(get_current_user)):
     """Recheck the saved vehicle on every play, including archived vehicles in History."""
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "dealership_id": 1})
     entries = await _attached(sub_id, sub["dealership_id"]) if sub and _owner(current, sub.get("dealership_id")) else []
-    return await _play(next((e for e in entries if e["id"] == recording_id), None))
+    return await _play(next((e for e in entries if e["id"] == recording_id), None), indexed)

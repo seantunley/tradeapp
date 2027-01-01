@@ -578,6 +578,7 @@ _PLAIN_ADDRESSES = {
     "OUTSIDE_CONFIRMATION_ORIGIN": "isolated purchase confirmation website",
     "OUTSIDE_REGISTRATION_ENABLED": "offer dealer registration after a confirmed purchase",
     "APP_BASE_URL": "the public address of the web app",
+    "APP_PUBLIC_URL": "public site origin used to identify Cape Town development, without credentials",
     "PUBLIC_BASE_URL": "the public address of the web app",
     "PUSH_IMAGE_URL": "a public image",
     "OPS_BACKUP_STATUS_URL": "a status address shown on the console; it must carry no credential",

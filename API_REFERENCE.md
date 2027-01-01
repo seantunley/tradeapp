@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-445 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+451 operations. Access is the least a route's dependencies require: no session, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -59,6 +59,13 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/admin/audit/integrity` | admin | Is the trail append-only at the database (read from the triggers actually there), is sealing running, are seals signed with a key, and what did the last verific |
 | POST | `/api/admin/audit/verify` | admin | Verify the trail against its seals now. Every seal is checked unless `limit` asks for only the newest (the result is then "incomplete"). `anchor` is a value sav |
 | GET | `/api/admin/audit/{collection}/{entity_id}` | admin |  |
+
+## admin/ava
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/ava` | admin |  |
+| PATCH | `/api/admin/ava` | security operator, recent step-up |  |
 
 ## admin/covers
 
@@ -492,6 +499,9 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | POST | `/api/inspection/conditions` | signed in |  |
+| GET | `/api/inspection/features` | signed in |  |
+| PUT | `/api/inspection/learning` | signed in |  |
+| POST | `/api/inspection/learning/suggestions` | signed in | One indexed, bounded read for all eligible observations. No list of private terms on the wire. |
 | POST | `/api/inspection/photo/{slot}` | signed in |  |
 | GET | `/api/inspection/preferences` | signed in | Read the active dealer's own development inspection preferences. |
 | PATCH | `/api/inspection/preferences` | signed in | Change only the signed-in dealer's own Ava preferences in development. |
@@ -499,6 +509,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/inspection/recordings/{recording_id}` | signed in | The uploader only, including when the recording has been checkpointed in their private draft. |
 | POST | `/api/inspection/voice` | signed in |  |
 | POST | `/api/inspection/voice/ready` | signed in |  |
+| POST | `/api/inspection/voice/video` | signed in |  |
 
 ## kredo
 
@@ -761,9 +772,9 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/submissions/{sub_id}/trust-report/sections` | signed in | The Trust Report's reports for the car's own dealership: each one included, arriving, available or unavailable (with the reason). A status read: it never orders |
 | POST | `/api/submissions/{sub_id}/trust-report/sections` | signed in | Order the picked reports for the car's Trust Report (#1479). A report the car already has is reused: no supplier call, charged once if it isn't in this Trust Re |
 | POST | `/api/submissions/{sub_id}/tyre-estimate` | signed in | GPT-5.2 estimates the cost of replacing all four tyres in South Africa for this specific vehicle + rim size combo. Admin-triggered from the detail view; result  |
-| GET | `/api/submissions/{sub_id}/valuation-dealer-file.pdf` | signed in, or a download grant for this path | The owning dealership's internal copy with all covers. Use include_offer=false to omit the purchase offer. |
-| GET | `/api/submissions/{sub_id}/valuation-with-offer.pdf` | signed in, or a download grant for this path | The owning dealership's customer copy with its saved purchase offer. |
-| GET | `/api/submissions/{sub_id}/valuation.pdf` | signed in, or a download grant for this path | The owning dealership's Trust Report, including archived snapshots. |
+| GET | `/api/submissions/{sub_id}/valuation-dealer-file.pdf` | signed in, or a download grant for this path | The owning dealership's internal copy with all covers. Use include_offer=false to omit the purchase offer, include_covers=false to omit the TradeApp covers and  |
+| GET | `/api/submissions/{sub_id}/valuation-with-offer.pdf` | signed in, or a download grant for this path | The owning dealership's customer copy with its saved purchase offer. leave_out: as valuation.pdf. |
+| GET | `/api/submissions/{sub_id}/valuation.pdf` | signed in, or a download grant for this path | The owning dealership's Trust Report, including archived snapshots. Use leave_out to omit a report the car has: the PDF names it as left out. |
 | POST | `/api/submissions/{sub_id}/vehicle-insights` | signed in | GPT-5.2 pulls together publicly-known recalls, common failure modes, and things a dealer would want to check on this specific make / model / year before buying  |
 
 ## suppliers
