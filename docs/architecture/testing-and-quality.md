@@ -687,6 +687,10 @@ The [server tests](../../backend/tests_docstore/test_unseen_completed.py) cover 
 
 [test_person_move.py](../../backend/tests_docstore/test_person_move.py) reads a person's Deal outcomes, stock and VIN reports, moves them and reads again: nothing of the old dealership may answer. It also covers each refusal (nothing may change), a person without a living dealership, two moves at once, and a move racing the switch-off of the new dealership. [test_list_windows.py](../../backend/tests_docstore/test_list_windows.py) now expects a dealer's own car at another dealership to be absent from Deal outcomes; it used to expect it there.
 
+## Development market link checks (#1672)
+
+The hosted Linux audit job explicitly discovers [renderer tests](../../infrastructure/aws-development/autotrader/test_render.py) alongside the ordinary host suite. It pulls the pinned image, then runs [smoke.sh](../../infrastructure/aws-development/autotrader/smoke.sh) inside a disposable network namespace with a synthetic TLS origin, fresh identities and no published port. A stalled handshake must release its connection. A missing client identity, an unknown client, invalid server trust, an unexpected destination or an unavailable relay must never reach the test origin. One valid exchange must arrive exactly once. The [observer tests](../../infrastructure/aws-development/test_relay_health.py) exercise the expiry check with short and long lived certificates. The backend tests cover the external monitor with each warning independently and without a relay.
+
 ## Revision history
 
 | Date | Version | Change |

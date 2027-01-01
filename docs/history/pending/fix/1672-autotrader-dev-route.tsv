@@ -1,2 +1,4 @@
+docs/architecture/deployment-and-release.md	| 2027-01-01 | {version} | Add the observer and API renewal rollout and rollback checks (#1672). |
+docs/architecture/testing-and-quality.md	| 2027-01-01 | {version} | Describe the isolated TLS, idle and certificate checks in CI (#1672). |
 docs/modules/aws-development.md	| 2027-01-01 | {version} | Document the AutoTrader route, renewal monitor, CI, cost assumptions and rollback (#1672). |
 docs/architecture/configuration-register.md	| 2027-01-01 | {version} | Record separate link and relay identities and public trust anchors (#1672). |
