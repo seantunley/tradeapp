@@ -52,6 +52,7 @@ type Result = {
   car?: { trim: string; trim_key: string; generation: string | null };
   fetched_at?: number;
   older_observation?: boolean;
+  partial_pages?: boolean;
   /** The years beside the car's own were read too (#1603): they follow it in their own section. */
   nearby?: boolean;
 };
@@ -339,6 +340,9 @@ export function LiveListingsResults({
 
   return (
     <View style={styles.block} testID="live-listings-results">
+      {r.partial_pages && <Text style={styles.note} testID="market-partial-pages">
+        Only some adverts are available. Prices reflect the adverts shown.
+      </Text>}
       {r.older_observation && <Text style={styles.note} testID="market-observation-age">
         Saved prices from {asAt(r.fetched_at)} SAST. Availability and asking prices may have changed.
       </Text>}
