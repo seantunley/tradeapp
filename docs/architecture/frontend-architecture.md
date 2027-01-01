@@ -850,6 +850,16 @@ flowchart TD
 
 [useMarket](../../mobile/src/redesign/vehicle/useMarket.ts) requests compact comparisons from all three sites, Cars.co.za included ([#1607](integrations-architecture.md#carscoza-listings-1607-in-review)). Full responses from older servers also work. Replacing the selected vehicle or its comparison fields aborts the previous card requests. Tests cover independent sites, exact prices, missing data and catalogue corrections.
 
+## Cars.co.za on phones (#1675)
+
+[LiveListingsResults](../../mobile/src/components/vehicle/LiveListingsResults.tsx) uses the same selected vehicle, site tabs, API and retry flow for all three marketplaces. The ordinary results view owns all counts, filters and price comparisons, including valid searches with no adverts. The phone option only appears after the Cars.co.za API search returns `unavailable`. A busy response, disabled source, pending request or failed API call retains the existing handling. Desktop and native apps keep their existing views.
+
+[The phone search](../../mobile/src/features/vehicle/carsPhoneSearch.ts) builds a fresh HTTPS link to the provider's used car search for a touch phone browser or installed phone PWA. Only a known Cars.co.za catalogue make and model, the car's own year (otherwise the search range) and a recognised gearbox go into the link. A Range Rover with a derivative starting with Sport uses Range Rover Sport. The public search does not guarantee fuel or trim filtering. TradeAPP sends no submission ID, VIN or raw derivative in this URL.
+
+The direct action stays available above any provider page. Embedding defaults off. After the provider permits embedding, the hosting document can opt in with `<meta name="tradeapp-cars-frame" content="https://www.cars.co.za">` and must separately allow that exact HTTPS origin in its existing `frame-src` policy. Removing the meta element from the served document disables the frame on reload. This change does not change hosting policy. The sandboxed frame requests the page from the phone without a referrer. It allows scripts and forms but cannot open popups or navigate the parent. Changing the vehicle or site or closing the sheet removes it.
+
+A frame load event cannot establish whether the site returned adverts or a challenge. A detected host policy refusal removes the frame. A remote refusal can leave a blank frame, so the direct action is always visible. TradeAPP never reads, stores or prices from the page. [Regression tests](../../mobile/__tests__/carsPhoneSearch.test.ts) cover the device and result conditions, catalogue names, year selection and gearbox filters.
+
 ## Moving between vehicles on phones (#1230)
 
 On phones, [GiveMobile](../../mobile/src/redesign/give/GiveMobile.tsx) keeps the feed visible under a transparent full-screen layer when the dealer taps Details, the photo or a report shortcut. Waiting changes the Details label to Opening… on selection. The layer blocks duplicate taps and accepts Escape or hardware Back. If verification takes more than 450 ms, [CoverCar](../../mobile/src/redesign/give/CoverCar.tsx) offers Cancel. This timer never delays the response. The matching vehicle, gallery, certificate, values, panel and action bar appear together. A refusal shows recovery controls.
