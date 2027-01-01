@@ -100,11 +100,21 @@ async def get_live_listings(
             # the returned adverts. Start both after authorisation, with the same per-source budgets.
             drive = asyncio.create_task(_catalogue_drive(sub, scope=scope))
         with live_listings.timed("search"):
-            return await live_listings.search_own_year_first(
+            result = await live_listings.search_own_year_first(
                 source, make.strip(), model.strip(), c, car_year or card_year, derivative=derivative, user_id=current["id"],
                 dealership_id=current.get("dealership_id"), submission_id=submission_id,
                 car_model=model_name, drive_lookup=drive, card=card, card_year=card_year,
                 defer=True, poll=poll, lazy_drive=lazy_drive)
+        if sub and source == "autotrader" and result.get("status") == "unavailable":
+            try:
+                historical = await market_listings.autotrader_history(
+                    make.strip(), model.strip(), live_listings.own_year(c, car_year or card_year) or c,
+                    derivative, model_name)
+                if historical:
+                    result = {**result, **({"history_count": len(historical)} if card else {"history": historical})}
+            except Exception as exc:
+                logger.warning("AutoTrader history unavailable (%s)", type(exc).__name__)
+        return result
     finally:
         if drive is not None:
             # Drain even a completed exception when the search returned early.
