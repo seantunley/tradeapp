@@ -44,6 +44,9 @@ def test_run_and_results_use_normal_market_pipeline(monkeypatch, settings):
         if req.method == "POST":
             assert req.url.path == f"/v2/actors/{actor._ACTOR}/runs"
             assert req.url.params["maxTotalChargeUsd"] == "0.20"
+            assert req.url.params["timeout"] == "60"
+            assert req.url.params["waitForFinish"] == "18"
+            assert req.url.params["restartOnError"] == "false"
             assert req.url.params["build"] == "0.1.7"
             assert req.url.params["forcePermissionLevel"] == "LIMITED_PERMISSIONS"
             assert json.loads(req.content) == {"make": "Volkswagen", "model": "T-Cross", "minYear": 2019,
@@ -187,6 +190,22 @@ def test_no_download_from_an_unfinished_or_invalid_run(monkeypatch, settings, ch
     with pytest.raises(net.SiteUnavailable):
         fetch(monkeypatch, lambda req: httpx.Response(201, json={"data": dict(RUN, **change)}))
     assert queue.before_hop.await_count == 1
+
+
+def test_completed_run_with_projected_error_never_counts_as_empty(monkeypatch, settings, caplog):
+    calls = []
+
+    def reply(req):
+        calls.append(req.method)
+        if req.method == "POST":
+            return httpx.Response(201, json={"data": RUN})
+        return httpx.Response(200, json=[{}])
+
+    with pytest.raises(net.SiteUnavailable):
+        fetch(monkeypatch, reply)
+    assert "market_apify dataset=empty_record" in caplog.text
+    assert calls == ["POST", "GET"]
+    actor._reserve.assert_awaited_once_with(5)
 
 
 def test_empty_needs_confirmation(monkeypatch, settings):
