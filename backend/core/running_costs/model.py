@@ -11,7 +11,8 @@ from core import config
 from core.running_costs import suppliers, tokens
 
 Provider = Literal["neon", "railway", "cloudflare", "aws", "postmark"]
-Supplier = Literal["tu_value", "ownership_report", "accident_report", "service_report", "vin_report", "bmw_options", "sms"]
+Supplier = Literal["tu_value", "ownership_report", "accident_report", "service_report", "vin_report", "bmw_options",
+                   "sms", "market_search"]
 Amount = Annotated[float, Field(ge=0, le=1_000_000, allow_inf_nan=False)]
 Label = Annotated[str, Field(min_length=1, max_length=50, pattern=r"^[^\x00-\x1f\x7f]+$")]
 ORDER = ("neon", "railway", "cloudflare", "aws", "postmark")

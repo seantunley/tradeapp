@@ -15,6 +15,7 @@ from services import live_listings as ll, live_listings_net as net
 _SITE = "carscoza"
 _API = "https://api.apify.com/v2"
 _ACTOR = "ww6UE1sRF0vZHGwK1"  # davidcastro/cars-co-za-scraper
+_BUILD = "0.1.7"  # Both development trials, 1 January 2027.
 _LIMIT = 10
 _FIELDS = ("id,make,model,variant,year,currency,price,mileageKm,colour,city,province,transmission,"
            "fuelType,bodyType,sellerType,dealerName,image,url")
@@ -36,12 +37,12 @@ async def _reserve(limit: int):
         raise net.Busy("Live listings are busy. Please try again later.")
 
 
-async def _request(token, *, payload=None, dataset=None, budget=0):
+async def _request(token, *, payload=None, dataset=None, budget=0, retry_read=True):
     from services import market_queue
 
     if payload is not None:
         method, url, expected = "POST", f"{_API}/actors/{_ACTOR}/runs", 201
-        params = {"timeout": 16, "waitForFinish": 18, "maxTotalChargeUsd": "0.20",
+        params = {"build": _BUILD, "timeout": 16, "waitForFinish": 18, "maxTotalChargeUsd": "0.20",
                   "restartOnError": "false", "forcePermissionLevel": "LIMITED_PERMISSIONS"}
     else:
         if not isinstance(dataset, str) or not re.fullmatch(r"[a-zA-Z0-9]{17}", dataset):
@@ -52,23 +53,32 @@ async def _request(token, *, payload=None, dataset=None, budget=0):
         await market_queue.before_hop(_SITE)  # lease, kill switch, site pause and global budget on both requests
         if payload is not None:
             await _reserve(budget)
+        status = None
         try:
             async with net.client().stream(
                 method, url, params=params, json=payload, follow_redirects=False,
                 headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
                 timeout=httpx.Timeout(20 if payload is not None else 4, connect=3),
             ) as response:
+                status = response.status_code
                 raw = await net._body(_SITE, response, expected=expected)
             return json.loads(raw)
         except (httpx.HTTPError, ValueError, net.SiteUnavailable) as exc:
             _log.warning("market_apify operation=%s error=%s", method, type(exc).__name__)
-            raise net.SiteUnavailable("Market provider request failed") from None
+            if (payload is not None or not retry_read or status not in (None, 200, 408, 500, 502, 504)
+                    or (status == 200 and isinstance(exc, net.SiteUnavailable))):
+                raise net.SiteUnavailable("Market provider request failed") from None
+    # Release the slot and recheck the lease, pause and request budget before the free GET.
+    return await _request(token, dataset=dataset, retry_read=False)
 
 
 def _row(a, make, model, c):
     if not isinstance(a, dict) or a.get("currency") != "ZAR":
         return None
-    if any(not isinstance(a.get(k), str) or a[k].strip().casefold() != expected.casefold()
+    def normalise(value):
+        return re.sub("[^a-z0-9]", "", value.lower())
+
+    if any(not isinstance(a.get(k), str) or not normalise(expected) or normalise(a[k]) != normalise(expected)
            for k, expected in (("make", make), ("model", model))):
         return None
     year = ll._year(a.get("year"))
@@ -76,14 +86,14 @@ def _row(a, make, model, c):
     if not year or not c.year_from <= year <= c.year_to or not url or not ll.names_vehicle(url, make, model):
         return None
     path = urlsplit(url).path
-    hit = re.fullmatch(r"/for-sale/(?:used|new)/(\d{4})-[^/\\]+/([0-9]{1,15})/?", path)
+    hit = re.fullmatch(r"/for-sale/(?:used|new|demo)/(\d{4})-[^/\\]+/([0-9]{1,15})/?", path)
     if not hit or int(hit[1]) != year or hit[2] != str(a.get("id")):
         return None
     # Retain only the canonical advert path and a public thumbnail. No tracking or signed query strings.
     photo = net.safe_url(a.get("image"), _SITE, "image")
     if photo:
         photo = urlsplit(photo)._replace(query="", fragment="").geturl()
-    seller = a.get("dealerName") if str(a.get("sellerType")).lower() == "dealer" else None
+    seller = a.get("dealerName") if str(a.get("sellerType")).strip().lower() in ("agent", "dealer") else None
     # Some Sport adverts spell the supercharger abbreviation S|C. Match the catalogue's
     # S/C without changing trim designations such as HSE Dynamic or SVR.
     variant = a.get("variant")
@@ -104,17 +114,18 @@ async def listings(make, model, c):
     from services import market_queue
 
     token = os.getenv("APIFY_CARS_TOKEN", "").strip()
-    limit = os.getenv("APIFY_CARS_DAILY_RUN_LIMIT", "").strip()
+    dev = ll.aws_market_dev()
+    limit = os.getenv("APIFY_CARS_DAILY_RUN_LIMIT", "10" if dev else "").strip()
     if not (net.queued() and token and re.fullmatch(r"[1-9][0-9]{0,4}", limit)
             and market_queue._valid(_SITE, make, model, c)):
         raise net.SiteUnavailable("Market worker settings or criteria unavailable")
     payload = {"make": make, "model": model, "minYear": c.year_from, "maxYear": c.year_to,
-               "fetchDetails": False, "monitorMode": False, "maxListings": _LIMIT}
+               "sort": "newest", "fetchDetails": False, "monitorMode": False, "maxListings": _LIMIT}
     if c.fuel:
         payload["fuelType"] = c.fuel
     if c.transmission:
         payload["transmission"] = c.transmission
-    result = await _request(token, payload=payload, budget=int(limit))
+    result = await _request(token, payload=payload, budget=min(10, int(limit)) if dev else int(limit))
     run = result.get("data") if isinstance(result, dict) else None
     if not isinstance(run, dict) or run.get("actId") != _ACTOR or run.get("status") != "SUCCEEDED":
         status = run.get("status") if isinstance(run, dict) else None

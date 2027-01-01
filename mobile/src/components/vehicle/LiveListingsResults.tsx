@@ -236,6 +236,7 @@ export function LiveListingsResults({
       fuel: fuel || "", transmission: transmission || "", derivative: derivative || "", model_name: model || "",
     });
     if (submissionId) qs.set("submission_id", submissionId);
+    if (site === "carscoza") qs.set("dealer_search", "1");
     // The car's own year is searched first (#1483), and with few adverts the years beside it too (#1603).
     if (Number.isInteger(Number(carYear)) && Number(carYear) > 0) qs.set("car_year", String(Number(carYear)));
     let link: string | undefined;

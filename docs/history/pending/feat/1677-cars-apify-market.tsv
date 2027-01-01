@@ -1,3 +1,7 @@
+docs/modules/aws-development.md	| 2027-01-01 | {version} | Add the fixed outbound hostname and worker rollout checks (#1677). |
+docs/modules/capacity.md	| 2027-01-01 | {version} | Describe intent checks, scheduling exclusions and the development spending limit (#1677). |
+docs/modules/running-costs.md	| 2027-01-01 | {version} | Count paid market starts independently of dataset reads (#1677). |
+docs/architecture/performance-architecture.md	| 2027-01-01 | {version} | Explain cache-only cards and the bounded dataset retry (#1677). |
 docs/architecture/integrations-architecture.md	| 2027-01-01 | {version} | Document the optional Cars.co.za search, result validation and cost controls (#1677). |
 docs/architecture/configuration-register.md	| 2027-01-01 | {version} | Register the worker-only Cars.co.za settings (#1677). |
 docs/architecture/deployment-and-release.md	| 2027-01-01 | {version} | Describe Cars.co.za activation, verification and rollback (#1677). |

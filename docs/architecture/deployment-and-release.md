@@ -676,7 +676,7 @@ Since #1441 the Redis client library is `redis` 8.2.1 (Dependabot #1429), and `a
 
 ## Cars.co.za worker rollout (#1677)
 
-First release the compatible Market API and clients with the existing site reader selected. Confirm [source rights and data handling](integrations-architecture.md), the account's usage limits and an operator-approved daily budget. Use [the worker settings](configuration-register.md) only in the shared Market worker. The worker needs HTTPS to api.apify.com, a restricted token and the existing shared Redis namespace. Confirm the account can run the selected actor with limited permissions. A console session alone does not configure the worker.
+Stage the compatible clients, API and worker together. Drain all previous workers. Confirm [source rights and data handling](integrations-architecture.md) and follow the [market link procedure](../modules/aws-development.md#carscoza-market-worker-1677). Use [the settings](configuration-register.md) for the Cape Town development deployment. Only the worker receives the restricted token, the shared cost owner setting and the 10-start daily budget. The API and scheduler use the same provider selection. Keep the current Redis namespace. Verify the actor accepts the restricted credential and build 0.1.7.
 
 Check both vehicles in development through a cold tile, the results sheet, an advert tap, and a repeat read. Compare the year, price and match counts to the source. Check for one start per distinct uncached criterion set. Verify that a refusal, depleted budget and disabled Market switch prevent further starts. Observe charges, response times, failures and queue delays before wider rollout. No database migration is required.
 

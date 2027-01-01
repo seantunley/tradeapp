@@ -108,6 +108,12 @@ def _model(names: dict, make: str, model: str, full: str) -> Optional[str]:
     return hit
 
 
+def market_model(make: str, model: str, derivative: str) -> str:
+    if make.strip().lower() == "land rover" and re.match(r"^\s*sport\b", derivative, re.I):
+        return {"range rover": "Range Rover Sport", "discovery": "Discovery Sport"}.get(model.strip().lower(), model)
+    return model
+
+
 def site_names(site: str, raw_make: Optional[str], raw_model: Optional[str],
                raw_derivative: Optional[str]) -> Optional[tuple[str, str]]:
     """The make and model to search `site` ("autotrader" or "webuycars") with, or None without a make and a model."""
@@ -118,7 +124,7 @@ def site_names(site: str, raw_make: Optional[str], raw_model: Optional[str],
     ours = _make(site, make0) or _title(make0)
     for make in (_filed_make(site, ours, derivative), ours):
         if model := _model(_index(site, make), make, model0, raw_derivative or ""):
-            return make, model
+            return make, market_model(make, model, derivative)
     # A model the site doesn't list today keeps our name. One listing several cars is named by its derivative.
     if "/" in model0 and derivative:
         return ours, re.sub(r"^(AMG|MAYBACH) ", "", derivative, flags=re.I).split(" ")[0]

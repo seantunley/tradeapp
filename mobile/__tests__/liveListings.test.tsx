@@ -145,6 +145,15 @@ describe("queued market searches", () => {
 });
 
 describe("live listings results", () => {
+  test("all sites recognise split Sport badges", () => {
+    const { siteNames } = require("@/src/features/vehicle/liveListingsNames");
+    for (const site of ["carscoza", "webuycars", "autotrader"]) {
+      for (const model of ["Range Rover", "Discovery"]) {
+        expect(siteNames(site, "Land Rover", model, "SPORT 3.0 SE").model).toBe(model + " Sport");
+      }
+    }
+  });
+
   test("a split Sport badge opens the Cars.co.za Sport search", async () => {
     mockApiFetch.mockResolvedValue({ ...OK, listings: [] });
     await render(<LiveListingsResults site="carscoza" {...props} make="LAND ROVER" model="RANGE ROVER"
@@ -152,6 +161,7 @@ describe("live listings results", () => {
     expect(await screen.findByText(/2015 Land Rover Range Rover Sport/)).toBeTruthy();
     const query = new URL("http://t" + mockApiFetch.mock.calls[0][0]).searchParams;
     expect(query.get("model")).toBe("Range Rover Sport");
+    expect(query.get("dealer_search")).toBe("1");
     expect(query.get("car_year")).toBe("2015");
   });
 
@@ -194,7 +204,7 @@ describe("live listings results", () => {
     const url = new URL("http://t" + mockApiFetch.mock.calls[0][0]);
     expect(url.pathname).toBe("/api/live-listings");
     expect(Object.fromEntries(url.searchParams)).toEqual({
-      source: "carscoza", make: "Toyota", model: "Corolla", year: "2019", year_to: "2019", fuel: "", transmission: "",
+      source: "carscoza", dealer_search: "1", make: "Toyota", model: "Corolla", year: "2019", year_to: "2019", fuel: "", transmission: "",
       derivative: "1.8 Prestige CVT", model_name: "COROLLA (E210)",            // the car's own model, for its generation
     });
     expect(screen.getAllByTestId("live-listings-row")).toHaveLength(1);      // the exact match only
@@ -627,6 +637,7 @@ describe("market tab figures (useMarket, #377)", () => {
     const hook = await renderHook(() => useMarket(SUB, true));
     await waitFor(() => expect(hook.result.current[0]).toMatchObject({ ...figures, loading: false }));
     expect(mockApiFetch.mock.calls[0][0]).toContain("card_year=2021");
+    expect(mockApiFetch.mock.calls.every(([path]) => !path.includes("dealer_search"))).toBe(true);
     const second = await renderHook(() => useMarket(SUB, true));
     await waitFor(() => expect(second.result.current[0].count).toBe(2));
     expect(mockApiFetch).toHaveBeenCalledTimes(6);

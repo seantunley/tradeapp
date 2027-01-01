@@ -13,6 +13,7 @@ ROUTES = (
     ("outvin.com", "/vehicle/", "vin_report"),
     ("vinrequest.xyz", "/vehicle-order-json", "bmw_options"),
     ("bulksms.com", "/messages", "sms"),
+    ("api.apify.com", "/v2/actors/ww6UE1sRF0vZHGwK1/runs", "market_search"),
 )
 KINDS = tuple(kind for _, _, kind in ROUTES)
 
@@ -20,6 +21,10 @@ KINDS = tuple(kind for _, _, kind in ROUTES)
 def kind_of(host, path):
     host = (host or "").lower().rstrip(".")
     for name, part, kind in ROUTES:
+        if kind == "market_search":
+            if host == name and path == part:
+                return kind
+            continue
         if (host == name or host.endswith("." + name)) and part in path:
             return kind
     return None

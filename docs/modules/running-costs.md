@@ -103,6 +103,7 @@ Every outbound request already passes one [counter](../../backend/core/ops_telem
 
 | Service on the dashboard | Request counted |
 | --- | --- |
+| Market searches | Fixed Cars.co.za actor start endpoint only. Excludes dataset reads and cache hits. |
 | TransUnion values | Kredo `/public/tu_values` |
 | CarTrust ownership reports | Kredo `/public/cartrust_pdf` |
 | Accident and claims history | Kredo `/vinhistory` |
@@ -124,6 +125,8 @@ Compare the counts with each invoice, because the counter sees the HTTP answer a
 - The Land Rover portal is free and is not counted. A new paid supplier needs a line in `ROUTES`.
 
 A page opened before this change saves without the prices. The [route](../../backend/routes/running_costs.py) then keeps the stored ones.
+
+The standalone market worker installs the outbound counter and flushes it on shutdown. Set the same cost owner as on the API. The owner can enter a rand price per answered start to estimate spend. The actor charges by result, so reconcile the estimate with the provider invoice. A timeout can consume a reservation even when there is no confirmed answer. The shared daily limit is enforced independently.
 
 ## Budget colour and alert (#1468)
 

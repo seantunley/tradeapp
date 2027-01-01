@@ -1,7 +1,7 @@
 """Offline Cars.co.za contract tests. No account, live calls or production adverts."""
 import asyncio
 import json
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
@@ -13,7 +13,7 @@ DATASET = "testDataset123456"
 RUN = {"actId": actor._ACTOR, "status": "SUCCEEDED", "defaultDatasetId": DATASET}
 CAR = {"id": 12345, "make": "Volkswagen", "model": "T-Cross", "year": 2019, "currency": "ZAR",
        "variant": "1.0 TSI Comfortline Auto", "price": 230000, "mileageKm": 82000, "bodyType": "SUV",
-       "fuelType": "Petrol", "transmission": "Automatic", "sellerType": "Dealer", "dealerName": "Example",
+       "fuelType": "Petrol", "transmission": "Automatic", "sellerType": "agent", "dealerName": "Example",
        "url": "https://www.cars.co.za/for-sale/used/2019-Volkswagen-T-Cross-Comfortline/12345/?tracking=no",
        "image": "https://img-ik.cars.co.za/carsimages/tr:n-search_result400x300:f-auto/12345.jpg?v=1",
        "dealerPhone": "do not expose", "description": "do not expose"}
@@ -44,10 +44,11 @@ def test_run_and_results_use_normal_market_pipeline(monkeypatch, settings):
         if req.method == "POST":
             assert req.url.path == f"/v2/actors/{actor._ACTOR}/runs"
             assert req.url.params["maxTotalChargeUsd"] == "0.20"
+            assert req.url.params["build"] == "0.1.7"
             assert req.url.params["forcePermissionLevel"] == "LIMITED_PERMISSIONS"
             assert json.loads(req.content) == {"make": "Volkswagen", "model": "T-Cross", "minYear": 2019,
                 "maxYear": 2019, "transmission": "Automatic", "fuelType": "Petrol",
-                "monitorMode": False, "fetchDetails": False, "maxListings": 10}
+                "sort": "newest", "monitorMode": False, "fetchDetails": False, "maxListings": 10}
             return httpx.Response(201, json={"data": RUN})
         assert req.method == "GET" and req.url.path == f"/v2/datasets/{DATASET}/items"
         assert "dealerPhone" not in req.url.params["fields"]
@@ -78,6 +79,96 @@ def test_sport_keeps_only_safe_links():
     assert ll.matches_derivative(row["variant"], "SPORT 5.0 V8 S/C HSE DYNAMIC", "Land Rover", "Range Rover Sport")
     assert not ll.matches_derivative(row["variant"], "SPORT 5.0 V8 S/C SVR", "Land Rover", "Range Rover Sport")
     assert not actor._row(item, "Land Rover", "Range Rover", ll.Criteria(2015, 2015))
+
+
+def test_only_paid_start_is_metered():
+    from core.running_costs import suppliers
+    path = f"/v2/actors/{actor._ACTOR}/runs"
+    assert suppliers.kind_of("api.apify.com", path) == "market_search"
+    assert suppliers.kind_of("api.apify.com", path + "/last") is None
+    assert suppliers.kind_of("api.apify.com", "/v2/datasets/test/items") is None
+    assert suppliers.kind_of("other.api.apify.com", path) is None
+
+
+def test_development_budget_and_retry_only_the_dataset(monkeypatch, settings):
+    monkeypatch.setenv("APP_STAGE", "development")
+    monkeypatch.setenv("TRADEAPP_SCALE_NAMESPACE", "aws-cpt-dev")
+    monkeypatch.delenv("CARSCOZA_PROVIDER")
+    monkeypatch.setenv("APIFY_CARS_DAILY_RUN_LIMIT", "100")
+    calls = []
+
+    def reply(req):
+        calls.append(req.method)
+        if req.method == "POST":
+            return httpx.Response(201, json={"data": RUN})
+        return httpx.Response(502) if len(calls) == 2 else httpx.Response(200, json=[CAR])
+
+    assert fetch(monkeypatch, reply)["listings"][0]["seller"] == "Example"
+    assert calls == ["POST", "GET", "GET"]
+    assert queue.before_hop.await_count == 3
+    actor._reserve.assert_awaited_once_with(10)
+
+
+@pytest.mark.parametrize("badge,actual", [("C-Class", "C Class"), ("Atto2", "Atto 2")])
+def test_equivalent_badges_and_demo_links(badge, actual):
+    url = CAR["url"].replace("T-Cross", actual.replace(" ", "-")).replace("/used/", "/demo/")
+    row = actor._row(dict(CAR, model=actual, url=url, sellerType="Dealer"), "Volkswagen", badge, C)
+    assert row["seller"] == "Example" and "/demo/" in row["url"]
+    assert not actor._row(dict(CAR, model=actual + " XL", url=url), "Volkswagen", badge, C)
+
+
+def test_cached_card_checks_nearby_before_production(monkeypatch, settings):
+    first = {"status": "ok", "total_on_site": None, "figures": {"count": 0}}
+    near = {**first, "figures": {"count": 0, "other": 1}}
+    search = AsyncMock(side_effect=[first, near])
+    monkeypatch.setattr(ll, "search", search)
+    out = asyncio.run(ll.search_own_year_first("carscoza", "Volkswagen", "T-Cross",
+                                              C._replace(year_to=2024), 2019, card=True))
+    assert out == near and search.await_args_list[1].args[3] == ll.nearby_years(C, 2019)
+
+
+@pytest.mark.parametrize("local", [True, False])
+def test_rechecks_exclude_paid_searches_before_paging(monkeypatch, settings, local):
+    from services import market_listings as history, market_snapshots
+
+    db = MagicMock()
+    find = db[history.SEARCHES].find
+    find.return_value.to_list = AsyncMock(return_value=[])
+    monkeypatch.setattr(history, "db", db)
+    monkeypatch.setattr(history, "storing", lambda: True)
+    monkeypatch.setattr(history, "drain", AsyncMock())
+    monkeypatch.setattr(market_snapshots, "enabled", lambda: local)
+    assert asyncio.run(history.recheck_pass())["searched"] == 0
+    assert find.call_args.args[0]["source"] == {"$ne": "carscoza"}
+
+
+def test_paid_search_requires_a_dealer_even_across_worker_changes(monkeypatch, settings):
+    from test_market_queue import _redis
+
+    provider = AsyncMock(return_value=([actor._row(CAR, "Volkswagen", "T-Cross", C)], None, False))
+    monkeypatch.setitem(ll._FETCH, "carscoza", provider)
+    monkeypatch.delenv("MARKET_LOCAL_READS", raising=False)
+
+    async def scenario(db):
+        async def read(**kwargs):
+            return await ll.search("carscoza", "Volkswagen", "T-Cross", C, user_id="tester",
+                                   defer=True, **kwargs)
+
+        assert (await read(card=True, dealer_search=True))["status"] == "unavailable"
+        assert (await read())["status"] == "unavailable"
+        assert (await read(poll=True, dealer_search=True))["status"] == "unavailable"
+        assert not await queue.process_one("carscoza")
+        assert (await read(dealer_search=True))["status"] == "pending"
+        assert await queue.process_one("carscoza")
+        assert (await read(card=True))["status"] == "ok"
+        assert (await read(dealer_search=True))["status"] == "ok"
+        monkeypatch.setenv("CARSCOZA_PROVIDER", "site")
+        assert (await queue.dispatch("carscoza", "Volkswagen", "Polo", C, "old", None, defer=True))[0] == "pending"
+        monkeypatch.setenv("CARSCOZA_PROVIDER", "apify")
+        assert await queue.process_one("carscoza")
+        provider.assert_awaited_once()
+
+    _redis(monkeypatch, scenario)
 
 
 @pytest.mark.parametrize("change", [{"id": "11111"}, {"price": -1}, {"currency": "USD"}, {"year": 2020},

@@ -249,7 +249,15 @@ def names_vehicle(url: str, make: str, model: str, variant: str = "") -> bool:
         return bool(wanted and re.fullmatch(re.escape(wanted) + r"(?:-gen(?:eration)?-?[0-9]{1,2})?", _slug(segs[2])))
     # A Cars.co.za link runs the model and the variant together, so parse_carscoza has checked the model by its field.
     dashed = lambda s: "-" + re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-") + "-"  # noqa: E731
-    return dashed(f"{make} {model}") in dashed(unquote(parts.path))
+    path = dashed(unquote(parts.path))
+    if dashed(f"{make} {model}") in path:
+        return True
+    # Some Cars.co.za slugs join the badge differently (Atto2 / Atto 2).
+    # Require the full badge at the start, ending on a word boundary. Row fields are checked separately.
+    if parts.hostname == "www.cars.co.za" and len(segs) == 4 and segs[0] == "for-sale":
+        badge = re.sub(r"[^a-z0-9]", "", (make + model).lower())
+        return bool(badge and re.match(r"^\d{4}-" + "-*".join(badge) + r"(?:-|$)", _slug(segs[2])))
+    return False
 
 
 def autotrader_url(make: str, model: str, c: Criteria, page: int = 1) -> str:
@@ -480,8 +488,16 @@ def parse_carscoza(html: str, make: str, model: str) -> tuple[list[dict], Option
 CARSCOZA_PAGE = 20  # adverts on one of its pages
 
 
+def aws_market_dev():
+    return os.getenv("APP_STAGE") == "development" and os.getenv("TRADEAPP_SCALE_NAMESPACE") == "aws-cpt-dev"
+
+
+def cars_provider():
+    return os.getenv("CARSCOZA_PROVIDER", "apify" if aws_market_dev() else "site").strip().lower()
+
+
 async def _carscoza(make: str, model: str, c: Criteria) -> tuple[list[dict], Optional[int], bool]:
-    provider = os.getenv("CARSCOZA_PROVIDER", "site").strip().lower()
+    provider = cars_provider()
     if provider == "apify":
         from services import cars_apify
         # A capped sample has no site total and cannot prove an older advert disappeared.
@@ -954,7 +970,7 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
                  dealership_id: Optional[str] = None, submission_id: Optional[str] = None, car_model: str = "",
                  drive_code: Optional[str] = None, *, card: bool = False, card_year: Optional[int] = None,
                  drive_lookup: Optional[asyncio.Task] = None, defer: bool = False, poll: bool = False,
-                 lazy_drive: Optional[Callable] = None) -> dict:
+                 lazy_drive: Optional[Callable] = None, dealer_search: bool = False) -> dict:
     """Listings for the vehicle on one site (make, model and the criteria), summarised for all of them
     (`summary`), the exact ones (`derivative_summary`) and the exact plus the unconfirmed same trim (`wider_summary`;
     see with_trim). `car_model`: the car's own model name as recorded, read for its generation, drive and body.
@@ -965,6 +981,15 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
     if not enabled():
         return {**down, "status": "disabled", "message": "Live listings are switched off on this server "
                 f"(LIVE_LISTINGS_ENABLED). Open the search on {SITE_NAMES[source]} instead."}
+    intent = {}
+    if source == "carscoza" and cars_provider() == "apify":
+        # A tile or older client can only join or reuse a result, including every wider range.
+        if not net.queued():
+            return {**down, "message": "Live listings require the market worker."}
+        if card or not dealer_search:
+            poll = True
+        else:
+            intent["dealer_search"] = True
     key = (source, make.lower(), model.lower(), c)
     if net.queued():
         # Never use a local hit or a local supplier fallback when shared coordination is selected.
@@ -974,10 +999,10 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
                 if defer and os.getenv("MARKET_LOCAL_READS") == "1":
                     from services import market_snapshots
                     state, fetched = await market_snapshots.read_or_enqueue(source, make, model, c, user_id, dealership_id,
-                                                                            poll=poll)
+                                                                            poll=poll, **intent)
                 else:
                     state, fetched = await market_queue.dispatch(source, make, model, c, user_id, dealership_id,
-                                                                poll=poll, defer=defer)
+                                                                poll=poll, defer=defer, **intent)
             if state == "pending":
                 with timed("market_wait"):
                     state, fetched = await _shared_answer(partial(
@@ -1156,7 +1181,7 @@ async def search_own_year_first(source: str, make: str, model: str, c: Criteria,
         return out
     card, total, near = kw.get("card"), out.get("total_on_site"), nearby_years(c, car_year)
     # With a capped sample the number read can justify widening, never a site-wide count.
-    few = (total if total is not None else out.get("read", NEARBY_BELOW)) < NEARBY_BELOW
+    few = "total_on_site" in out and (total or 0) < NEARBY_BELOW
     steps = [near] if few else []
     if own_year(c, car_year) and not (few and near.year_from <= c.year_from and c.year_to <= near.year_to):
         steps.append(c)  # unless the years beside it hold every production year
@@ -1167,6 +1192,8 @@ async def search_own_year_first(source: str, make: str, model: str, c: Criteria,
         # A poll of the first read starts (or joins) the next: it was never requested before (market_queue.dispatch).
         got = await search(source, make, model, years, **{**kw, "poll": False})
         if got.get("status") != "ok":
+            if card and source == "carscoza" and cars_provider() == "apify" and got.get("status") != "pending":
+                return out
             if card or not out["listings"]:
                 return got
             return {**out, "status": "pending", "retry_after_ms": got["retry_after_ms"]} if got["status"] == "pending" else out

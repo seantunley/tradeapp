@@ -103,9 +103,9 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `WEB_PUSH_CONTACT` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `KREDO_SPECS_PATH` | Review classification | Private | Blank | Vehicle data vendors Optional writable catalogue path (container sets /var/lib/tradeapp/vehicle_specs_kredo.json.gz). Leave empty locally to retain the bundled-file behaviour. |
 | `KREDO_BASE_URL` | Review classification | Private | Blank | See source and feature-specific reference. |
-| `CARSCOZA_PROVIDER` | Non-secret | Worker only | site | Select `apify` only after approval. The default keeps the existing site reader. |
+| `CARSCOZA_PROVIDER` | Non-secret | API, scheduler and worker | apify on AWS development, site elsewhere | Keep consistent across processes. |
 | `APIFY_CARS_TOKEN` | Secret | Worker only | Blank | Restricted credential for starting the selected actor and reading its dataset. |
-| `APIFY_CARS_DAILY_RUN_LIMIT` | Non-secret | Worker only | 0 | Positive whole number up to 99999. All workers in the environment share one SAST daily limit. Zero prevents Apify starts. |
+| `APIFY_CARS_DAILY_RUN_LIMIT` | Non-secret | Worker only | 10 on AWS development, 0 elsewhere | AWS development clamps positive limits to 10. Other deployments accept up to 99999. All workers in the environment share one SAST daily limit. Zero prevents Apify starts. |
 | `LIVE_LISTINGS_ENABLED` | Review classification | Private | Blank | Live listings (AutoTrader, WeBuyCars, Cars.co.za read in the app): true or false. Unset means on in development and OFF in production until the client confirms reading these sites is permitted (each site then offers its link). |
 | `REWARDS_ENABLED` | Review classification | Private | Blank | TradeAPP Rewards (points, referrals and vouchers; #440): a module switched on later. Unset or false (the default): the app shows no rewards, the rewards routes answer 404 and no points are earned; points already recorded are kept. true: everything works as before, with no new app build (the app reads it from GET /api/app-config). |
 | `PUBLIC_VALUATION_ENABLED` | Review classification | Private | Blank | The public valuation module (#1459): the anonymous valuation form, its admin leads and its PDF links. No screen uses it. Unset or false (the default): every route of the module answers 404; stored leads are kept. See [public valuation](public-valuation-architecture.md). |
@@ -459,9 +459,9 @@ The [publisher](../../infrastructure/cloudflare/web/publish.mjs) uses the existi
 
 ## Optional Cars.co.za worker settings (#1677)
 
-Only the shared market worker needs the settings below. Source selection does not override the global Market switch, user access checks or worker lease. Keep the token in the private worker secret store and rotate it through Apify. Never set it on the API, client, build or public website. The [register](../../backend/core/secrets_register.py) records the account and rotation procedure. No worker credential or daily spending authority was established by the console tests.
+Share the provider selection across processes. Only the shared market worker receives the credential and daily budget. Source selection does not override the global Market switch, user access checks or worker lease. Keep the token in the private worker secret store and rotate it through Apify. Never set it on the API, client, build or public website. The [register](../../backend/core/secrets_register.py) records the account and rotation procedure. The owner authorised ten starts per SAST day in Cape Town development, at most USD 2 of actor charges. Set the existing cost owner identifier on the worker to record answered and failed starts.
 
-Set all three settings together for activation. When the optional provider is selected, a missing credential, invalid budget or unavailable shared counter prevents an outbound run. A cached answer can still be served under the existing freshness policy.
+Release the matching worker and API together, with the dedicated credential injected privately. When the optional provider is selected, a missing credential, invalid budget or unavailable shared counter prevents an outbound run. A cached answer can still be served under the existing freshness policy.
 
 ## Market read switches (#1203)
 

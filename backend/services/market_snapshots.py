@@ -206,7 +206,7 @@ async def expire():
                                                "observed_at": {"$lt": cutoff}})
 
 
-async def read_or_enqueue(source, make, model, criteria, user_id, dealership_id, *, poll=False):
+async def read_or_enqueue(source, make, model, criteria, user_id, dealership_id, *, poll=False, dealer_search=False):
     """Serve current data immediately. Older, nonempty observations may bridge one asynchronous refresh.
 
     A poll never starts a read. The first answer may have come from here, long after its Redis result expired, so a poll
@@ -233,7 +233,9 @@ async def read_or_enqueue(source, make, model, criteria, user_id, dealership_id,
         return "ok", local
     try:
         async with asyncio.timeout(0.15 if local else 2.5):
-            state, result = await queue.dispatch(source, make, model, criteria, user_id, dealership_id, defer=True)
+            intent = {"dealer_search": True} if dealer_search else {}
+            state, result = await queue.dispatch(source, make, model, criteria, user_id, dealership_id,
+                                                 defer=True, **intent)
     except Exception as exc:
         if not local:
             raise

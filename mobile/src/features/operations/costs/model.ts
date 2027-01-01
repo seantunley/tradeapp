@@ -17,6 +17,7 @@ export const supplierNames = {
   vin_report: "OutVIN factory options",
   bmw_options: "BMW factory options",
   sms: "SMS messages",
+  market_search: "Market searches",
 };
 export type Supplier = keyof typeof supplierNames;
 export type SupplierRow = {
